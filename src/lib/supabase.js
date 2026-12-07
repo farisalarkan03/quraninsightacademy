@@ -5,27 +5,81 @@
 
 import { createClient } from '@supabase/supabase-js'
 
-// Konfigurasi Supabase — hardcoded untuk memastikan berjalan di semua environment
-const SUPABASE_URL  = import.meta.env.VITE_SUPABASE_URL
-const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Konfigurasi Supabase — mendukung build-time VITE_* maupun runtime /api/public-config
+let SUPABASE_URL  = import.meta.env.VITE_SUPABASE_URL || ''
+let SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 
-if (!SUPABASE_URL || !SUPABASE_ANON) {
-  console.error(
-    'Konfigurasi Supabase belum lengkap. Set VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY ' +
-    'di environment Cloudflare Pages / file .env.local.'
-  )
+function createSupabaseClient(url, anonKey) {
+  return createClient(url, anonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+    }
+  })
 }
 
-export const isConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON)
+export let isConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON)
 
-export const supabase = isConfigured
-  ? createClient(SUPABASE_URL, SUPABASE_ANON, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-      }
-    })
+export let supabase = isConfigured
+  ? createSupabaseClient(SUPABASE_URL, SUPABASE_ANON)
   : null
+
+let _configInitPromise = null
+
+export async function ensureSupabase() {
+  if (supabase) return supabase
+  if (_configInitPromise) return _configInitPromise
+
+  _configInitPromise = (async () => {
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 5000)
+      try {
+        const res = await fetch('/api/public-config', {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+          signal: controller.signal,
+        })
+        if (res.ok) {
+          const cfg = await res.json()
+          if (cfg?.configured && cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
+            SUPABASE_URL = cfg.supabaseUrl
+            SUPABASE_ANON = cfg.supabaseAnonKey
+            supabase = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON)
+            isConfigured = true
+            return supabase
+          }
+        }
+      } finally {
+        clearTimeout(timer)
+      }
+    } catch (e) {
+      // Abaikan bila endpoint runtime tidak tersedia (mis. dev server lokal)
+    } finally {
+      if (!supabase) _configInitPromise = null
+    }
+
+    if (!supabase) {
+      console.error(
+        'Konfigurasi Supabase belum lengkap. Set VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY ' +
+        'di environment Cloudflare Pages / file .env.local.'
+      )
+    }
+    return supabase
+  })()
+
+  return _configInitPromise
+}
+
+function isLocalDemoAllowed() {
+  try {
+    if (localStorage.getItem('qia_mock_peserta')) return true
+    const host = typeof window !== 'undefined' ? window.location.hostname : ''
+    return host === 'localhost' || host === '127.0.0.1'
+  } catch (e) {
+    return false
+  }
+}
 
 // ────────────────────────────────────────────────────────────
 // SERVER-SIDE ADMIN API
@@ -98,7 +152,8 @@ function setLocalStore(key, val) {
 
 export const authService = {
   async login(email, password) {
-    if (!supabase) throw new Error('Supabase belum dikonfigurasi.')
+    await ensureSupabase()
+    if (!supabase) throw new Error('Koneksi database belum dikonfigurasi pada server.')
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
     return data
@@ -110,6 +165,7 @@ export const authService = {
   },
 
   async getSession() {
+    await ensureSupabase()
     if (!supabase) return null
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -120,6 +176,7 @@ export const authService = {
   },
 
   async getProfile() {
+    await ensureSupabase()
     if (!supabase) return null
     const session = await this.getSession()
     if (!session?.user?.id) return null
@@ -440,7 +497,8 @@ export const adminService = {
 
 export const mentorService = {
   async getMyKelas(mentorId) {
-    if (isConfigured) {
+    await ensureSupabase()
+    if (isConfigured && supabase) {
       try {
         const { data, error } = await supabase.from('kelas').select('*').eq('id_mentor', mentorId).eq('status', 'aktif').order('nama_kelas')
         if (!error && data) return data
@@ -451,12 +509,17 @@ export const mentorService = {
   },
 
   async getMyPeserta(mentorId, kelasId = null) {
-    if (isConfigured) {
+    await ensureSupabase()
+    if (isConfigured && supabase) {
       try {
-        let q = supabase.from('peserta_didik').select('*, kelas(id, nama_kelas)').eq('id_mentor', mentorId).eq('status', 'aktif').order('nama_lengkap')
+        let q = supabase.from('peserta_didik').select('*, kelas(id, nama_kelas, id_mentor)').eq('status', 'aktif').order('nama_lengkap')
         if (kelasId) q = q.eq('id_kelas', kelasId)
         const { data, error } = await q
-        if (!error && data) return data
+        if (!error && Array.isArray(data)) {
+          return mentorId
+            ? data.filter(p => p.id_mentor === mentorId || p.kelas?.id_mentor === mentorId)
+            : data
+        }
       } catch(e) {}
     }
     const all = getLocalStore('peserta', DEMO_PESERTA)
@@ -853,13 +916,19 @@ export const waliService = {
     const q = String(nama || '').trim()
     if (q.length < 2) return []
 
-    if (isConfigured) {
+    await ensureSupabase()
+
+    if (isConfigured && supabase) {
+      let rpcErr = null
       try {
         const { data, error } = await supabase.rpc('search_peserta_wali_by_name', { p_nama: q })
         if (!error && Array.isArray(data)) return data
-      } catch (e) { /* fallback ke query langsung */ }
+        rpcErr = error
+      } catch (e) {
+        rpcErr = e
+      }
 
-      // Fallback query langsung (butuh policy/RPC yang sesuai di Supabase)
+      // Fallback query langsung (bila RPC belum dipasang dan policy mengizinkan)
       try {
         const { data, error } = await supabase
           .from('peserta_didik')
@@ -877,10 +946,17 @@ export const waliService = {
             nama_mentor: p.mentor?.nama || 'Asatidz QIA',
           }))
         }
-      } catch (e) { /* lanjut ke demo */ }
+      } catch (e) { /* abaikan fallback error */ }
+
+      console.error('waliService.searchPeserta RPC error:', rpcErr)
+      throw new Error('Tidak dapat mengakses data peserta didik saat ini. Silakan coba lagi.')
     }
 
-    // Demo/local fallback
+    if (!isLocalDemoAllowed()) {
+      throw new Error('Koneksi database belum aktif di server deployment (VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY belum terpasang).')
+    }
+
+    // Demo/local fallback (khusus pengembangan lokal)
     const all = getLocalStore('peserta', DEMO_PESERTA)
     const kelasList = getLocalStore('kelas', DEMO_KELAS)
     const mentorList = getLocalStore('profiles', DEMO_PROFILES)
@@ -910,8 +986,14 @@ export const waliService = {
     if (!raw) return null
     const isId = /^\d+$/.test(raw)
     if (!isId && raw.length < 16) return null
-    if (!isConfigured) {
-      // Demo fallback hanya untuk ID
+
+    await ensureSupabase()
+
+    if (!isConfigured || !supabase) {
+      if (!isLocalDemoAllowed()) {
+        throw new Error('Koneksi database belum aktif di server deployment (VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY belum terpasang).')
+      }
+      // Demo fallback hanya untuk ID lokal
       if (!isId) return null
       return this._getDemoDetail(Number(raw))
     }
@@ -1014,7 +1096,8 @@ export const waliService = {
     if (!raw) return { penilaian: [], kehadiran: [], kemajuan: [] }
     const isId = /^\d+$/.test(raw)
     if (!isId && raw.length < 16) return { penilaian: [], kehadiran: [], kemajuan: [] }
-    if (!isConfigured) return { penilaian: [], kehadiran: [], kemajuan: [] }
+    await ensureSupabase()
+    if (!isConfigured || !supabase) return { penilaian: [], kehadiran: [], kemajuan: [] }
 
     const rpcName = isId ? 'get_peserta_charts_wali' : 'get_peserta_charts_wali_by_token'
     const rpcArg = isId ? { p_peserta_id: Number(raw) } : { p_token: raw }

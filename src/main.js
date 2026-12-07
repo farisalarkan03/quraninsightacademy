@@ -4,7 +4,7 @@
 // ============================================================
 
 import '@/styles/main.css'
-import { authService } from '@/lib/supabase.js'
+import { authService, ensureSupabase } from '@/lib/supabase.js'
 import { renderLanding } from '@/pages/landing.js'
 import { renderAdmin }   from '@/pages/admin.js'
 import { renderMentor }  from '@/pages/mentor.js'
@@ -88,12 +88,15 @@ document.addEventListener('click', e => {
 
 // ── Handle browser back/forward ─────────────────────────────
 window.addEventListener('popstate', () => {
-  navigate(window.location.pathname, false)
+  navigate(window.location.pathname + window.location.search, false)
 })
 
 // ── Boot app ────────────────────────────────────────────────
 ;(async () => {
   try {
+    // Pastikan client Supabase terinisialisasi (build-time atau runtime /api/public-config)
+    await ensureSupabase()
+
     // Remove initial loader safely
     const loader = document.getElementById('initial-loader')
     if (loader) {

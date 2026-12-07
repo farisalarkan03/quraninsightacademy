@@ -130,14 +130,22 @@ drop function if exists public.get_peserta_detail_wali(int);
 drop function if exists public.get_peserta_charts_wali(int);
 drop function if exists public.get_rekapan_wali(int);
 
--- Cari peserta aktif berdasarkan nama (minimal 2 karakter)
+-- Cari peserta aktif berdasarkan nama (minimal 2 karakter, tanpa membocorkan PII kontak/token)
 create or replace function public.search_peserta_wali_by_name(p_nama text)
 returns table (
   id int,
   nama_lengkap text,
   jenis text,
   nama_kelas text,
-  nama_mentor text
+  nama_mentor text,
+  kitab_surat_terakhir text,
+  halaman_ayat_terakhir text,
+  tgl_kemajuan_terakhir date,
+  total_hadir bigint,
+  total_izin bigint,
+  total_sakit bigint,
+  total_alpa bigint,
+  rata_nilai numeric
 )
 language plpgsql
 security definer
@@ -153,10 +161,49 @@ begin
     pd.nama_lengkap,
     pd.jenis,
     coalesce(k.nama_kelas, case when pd.jenis = 'privat' then 'Program Privat' else '-' end) as nama_kelas,
-    coalesce(pr.nama, 'Asatidz QIA') as nama_mentor
+    coalesce(pr.nama, 'Asatidz QIA') as nama_mentor,
+    km.kitab_surat as kitab_surat_terakhir,
+    km.halaman_ayat as halaman_ayat_terakhir,
+    km.tanggal as tgl_kemajuan_terakhir,
+    coalesce(kh_agg.total_hadir, 0) as total_hadir,
+    coalesce(kh_agg.total_izin, 0) as total_izin,
+    coalesce(kh_agg.total_sakit, 0) as total_sakit,
+    coalesce(kh_agg.total_alpa, 0) as total_alpa,
+    pn_agg.rata_nilai
   from public.peserta_didik pd
   left join public.kelas k on k.id = pd.id_kelas
   left join public.profiles pr on pr.id = pd.id_mentor
+  left join lateral (
+    select km_sub.kitab_surat, km_sub.halaman_ayat, km_sub.tanggal
+    from public.kemajuan km_sub
+    where km_sub.id_peserta = pd.id
+    order by km_sub.tanggal desc, km_sub.id desc
+    limit 1
+  ) km on true
+  left join lateral (
+    select
+      count(*) filter (where kh_dedup.status_hadir = 'hadir') as total_hadir,
+      count(*) filter (where kh_dedup.status_hadir = 'izin')  as total_izin,
+      count(*) filter (where kh_dedup.status_hadir = 'sakit') as total_sakit,
+      count(*) filter (where kh_dedup.status_hadir = 'alpa')  as total_alpa
+    from (
+      select distinct on (kh_in.tanggal, coalesce(kh_in.id_kelas, -1))
+        kh_in.id, kh_in.status_hadir
+      from public.kehadiran kh_in
+      where kh_in.id_peserta = pd.id
+      order by kh_in.tanggal desc, coalesce(kh_in.id_kelas, -1), kh_in.id desc
+    ) kh_dedup
+  ) kh_agg on true
+  left join lateral (
+    select round(avg(pn_dedup.nilai_angka), 1) as rata_nilai
+    from (
+      select distinct on (pn_in.tanggal) pn_in.nilai_angka
+      from public.penilaian pn_in
+      where pn_in.id_peserta = pd.id
+        and pn_in.nilai_angka is not null
+      order by pn_in.tanggal desc, pn_in.id desc
+    ) pn_dedup
+  ) pn_agg on true
   where pd.status = 'aktif'
     and pd.nama_lengkap ilike '%' || trim(p_nama) || '%'
   order by pd.nama_lengkap
@@ -199,7 +246,7 @@ begin
         from public.kemajuan km
         where km.id_peserta = p_peserta_id
         order by km.tanggal desc, km.id desc
-        limit 30
+        limit 200
       ) km_sub
     ), '[]'::jsonb),
     'penilaian', coalesce((
@@ -209,7 +256,7 @@ begin
         from public.penilaian pn
         where pn.id_peserta = p_peserta_id
         order by pn.tanggal desc, pn.id desc
-        limit 30
+        limit 200
       ) pn_sub
     ), '[]'::jsonb),
     'kehadiran_summary', coalesce((
@@ -229,7 +276,7 @@ begin
         from public.kehadiran kh_inner
         where kh_inner.id_peserta = p_peserta_id
         order by kh_inner.tanggal desc, kh_inner.id_kelas, kh_inner.id desc
-        limit 30
+        limit 200
       ) kh
     ), '[]'::jsonb),
     'catatan_mentor', coalesce((
@@ -334,7 +381,7 @@ begin
         from public.kemajuan km
         where km.id_peserta = v_peserta_id
         order by km.tanggal desc, km.id desc
-        limit 30
+        limit 200
       ) km_sub
     ), '[]'::jsonb),
     'penilaian', coalesce((
@@ -344,7 +391,7 @@ begin
         from public.penilaian pn
         where pn.id_peserta = v_peserta_id
         order by pn.tanggal desc, pn.id desc
-        limit 30
+        limit 200
       ) pn_sub
     ), '[]'::jsonb),
     'kehadiran_summary', coalesce((
@@ -364,7 +411,7 @@ begin
         from public.kehadiran kh_inner
         where kh_inner.id_peserta = v_peserta_id
         order by kh_inner.tanggal desc, kh_inner.id_kelas, kh_inner.id desc
-        limit 30
+        limit 200
       ) kh
     ), '[]'::jsonb),
     'catatan_mentor', coalesce((
@@ -531,7 +578,9 @@ begin
       end if;
       if not exists (
         select 1 from public.peserta_didik pd
-        where pd.id = v_peserta and pd.id_mentor = v_uid
+        left join public.kelas k on k.id = pd.id_kelas
+        where pd.id = v_peserta
+          and (pd.id_mentor = v_uid or k.id_mentor = v_uid)
       ) then
         raise exception 'Akses ditolak: peserta bukan bimbingan Anda' using errcode = '42501';
       end if;
@@ -619,6 +668,9 @@ revoke all on public.rekapan_laporan   from anon;
 revoke all on all tables    in schema public from anon;
 revoke all on all sequences in schema public from anon;
 
+-- Pastikan anon & authenticated tetap memiliki USAGE pada schema public untuk memanggil RPC.
+grant usage on schema public to anon, authenticated;
+
 -- Pastikan authenticated hanya memiliki grant yang memang dibutuhkan RLS.
 grant select, insert, update, delete on public.profiles           to authenticated;
 grant select, insert, update, delete on public.kelas              to authenticated;
@@ -693,17 +745,36 @@ create policy "Admin akses penuh peserta"
 drop policy if exists "Mentor baca peserta yang diampu" on public.peserta_didik;
 create policy "Mentor baca peserta yang diampu"
   on public.peserta_didik for select
-  using (id_mentor = auth.uid());
+  using (
+    id_mentor = auth.uid()
+    or exists (
+      select 1 from public.kelas k
+      where k.id = id_kelas and k.id_mentor = auth.uid()
+    )
+  );
 
 drop policy if exists "Mentor update peserta yang diampu" on public.peserta_didik;
 create policy "Mentor update peserta yang diampu"
   on public.peserta_didik for update
-  using (id_mentor = auth.uid())
-  with check (id_mentor = auth.uid());
+  using (
+    id_mentor = auth.uid()
+    or exists (
+      select 1 from public.kelas k
+      where k.id = id_kelas and k.id_mentor = auth.uid()
+    )
+  )
+  with check (
+    id_mentor = auth.uid()
+    or exists (
+      select 1 from public.kelas k
+      where k.id = id_kelas and k.id_mentor = auth.uid()
+    )
+  );
 
 -- ────────────────────────────────────────────────────────────
 -- 12. RLS KEHADIRAN / KEMAJUAN / PENILAIAN / CATATAN / PELAJARAN
---     Mentor hanya boleh menyentuh data milik santri bimbingannya.
+--     Mentor dapat membaca riwayat penuh santri yang sedang diampunya
+--     (termasuk riwayat dari mentor sebelumnya), dan menulis untuk santri ampuannya.
 -- ────────────────────────────────────────────────────────────
 drop policy if exists "Anon baca kehadiran peserta aktif" on public.kehadiran;
 drop policy if exists "Anon baca kemajuan peserta aktif"  on public.kemajuan;
@@ -716,20 +787,36 @@ create policy "Admin akses penuh kehadiran"
   with check (public.is_admin());
 
 drop policy if exists "Mentor CRUD kehadiran peserta yang diampu" on public.kehadiran;
-create policy "Mentor CRUD kehadiran peserta yang diampu"
+drop policy if exists "Mentor baca kehadiran peserta yang diampu" on public.kehadiran;
+drop policy if exists "Mentor tulis kehadiran peserta yang diampu" on public.kehadiran;
+create policy "Mentor baca kehadiran peserta yang diampu"
+  on public.kehadiran for select
+  using (
+    exists (
+      select 1 from public.peserta_didik pd
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
+    )
+  );
+create policy "Mentor tulis kehadiran peserta yang diampu"
   on public.kehadiran for all
   using (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   )
   with check (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   );
 
@@ -740,20 +827,36 @@ create policy "Admin akses penuh kemajuan"
   with check (public.is_admin());
 
 drop policy if exists "Mentor CRUD kemajuan peserta yang diampu" on public.kemajuan;
-create policy "Mentor CRUD kemajuan peserta yang diampu"
+drop policy if exists "Mentor baca kemajuan peserta yang diampu" on public.kemajuan;
+drop policy if exists "Mentor tulis kemajuan peserta yang diampu" on public.kemajuan;
+create policy "Mentor baca kemajuan peserta yang diampu"
+  on public.kemajuan for select
+  using (
+    exists (
+      select 1 from public.peserta_didik pd
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
+    )
+  );
+create policy "Mentor tulis kemajuan peserta yang diampu"
   on public.kemajuan for all
   using (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   )
   with check (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   );
 
@@ -764,20 +867,36 @@ create policy "Admin akses penuh penilaian"
   with check (public.is_admin());
 
 drop policy if exists "Mentor CRUD penilaian peserta yang diampu" on public.penilaian;
-create policy "Mentor CRUD penilaian peserta yang diampu"
+drop policy if exists "Mentor baca penilaian peserta yang diampu" on public.penilaian;
+drop policy if exists "Mentor tulis penilaian peserta yang diampu" on public.penilaian;
+create policy "Mentor baca penilaian peserta yang diampu"
+  on public.penilaian for select
+  using (
+    exists (
+      select 1 from public.peserta_didik pd
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
+    )
+  );
+create policy "Mentor tulis penilaian peserta yang diampu"
   on public.penilaian for all
   using (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   )
   with check (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   );
 
@@ -788,20 +907,36 @@ create policy "Admin akses penuh catatan_mentor"
   with check (public.is_admin());
 
 drop policy if exists "Mentor CRUD catatan peserta yang diampu" on public.catatan_mentor;
-create policy "Mentor CRUD catatan peserta yang diampu"
+drop policy if exists "Mentor baca catatan peserta yang diampu" on public.catatan_mentor;
+drop policy if exists "Mentor tulis catatan peserta yang diampu" on public.catatan_mentor;
+create policy "Mentor baca catatan peserta yang diampu"
+  on public.catatan_mentor for select
+  using (
+    exists (
+      select 1 from public.peserta_didik pd
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
+    )
+  );
+create policy "Mentor tulis catatan peserta yang diampu"
   on public.catatan_mentor for all
   using (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   )
   with check (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   );
 
@@ -812,20 +947,36 @@ create policy "Admin akses penuh pelajaran_tambahan"
   with check (public.is_admin());
 
 drop policy if exists "Mentor CRUD pelajaran peserta yang diampu" on public.pelajaran_tambahan;
-create policy "Mentor CRUD pelajaran peserta yang diampu"
+drop policy if exists "Mentor baca pelajaran peserta yang diampu" on public.pelajaran_tambahan;
+drop policy if exists "Mentor tulis pelajaran peserta yang diampu" on public.pelajaran_tambahan;
+create policy "Mentor baca pelajaran peserta yang diampu"
+  on public.pelajaran_tambahan for select
+  using (
+    exists (
+      select 1 from public.peserta_didik pd
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
+    )
+  );
+create policy "Mentor tulis pelajaran peserta yang diampu"
   on public.pelajaran_tambahan for all
   using (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   )
   with check (
     id_mentor = auth.uid()
     and exists (
       select 1 from public.peserta_didik pd
-      where pd.id = id_peserta and pd.id_mentor = auth.uid()
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   );
 
@@ -850,12 +1001,11 @@ create policy "Mentor baca rekapan santri bimbingan"
   on public.rekapan_laporan for select
   using (
     public.is_admin()
-    or (
-      id_mentor = auth.uid()
-      and exists (
-        select 1 from public.peserta_didik pd
-        where pd.id = id_peserta and pd.id_mentor = auth.uid()
-      )
+    or exists (
+      select 1 from public.peserta_didik pd
+      left join public.kelas k on k.id = pd.id_kelas
+      where pd.id = id_peserta
+        and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
     )
   );
 
@@ -867,7 +1017,9 @@ create policy "Mentor buat rekapan"
       id_mentor = auth.uid()
       and exists (
         select 1 from public.peserta_didik pd
-        where pd.id = id_peserta and pd.id_mentor = auth.uid()
+        left join public.kelas k on k.id = pd.id_kelas
+        where pd.id = id_peserta
+          and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
       )
     )
   );
@@ -880,7 +1032,9 @@ create policy "Mentor update rekapan"
       id_mentor = auth.uid()
       and exists (
         select 1 from public.peserta_didik pd
-        where pd.id = id_peserta and pd.id_mentor = auth.uid()
+        left join public.kelas k on k.id = pd.id_kelas
+        where pd.id = id_peserta
+          and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
       )
     )
   )
@@ -890,7 +1044,9 @@ create policy "Mentor update rekapan"
       id_mentor = auth.uid()
       and exists (
         select 1 from public.peserta_didik pd
-        where pd.id = id_peserta and pd.id_mentor = auth.uid()
+        left join public.kelas k on k.id = pd.id_kelas
+        where pd.id = id_peserta
+          and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
       )
     )
   );
@@ -903,7 +1059,9 @@ create policy "Mentor delete rekapan"
       id_mentor = auth.uid()
       and exists (
         select 1 from public.peserta_didik pd
-        where pd.id = id_peserta and pd.id_mentor = auth.uid()
+        left join public.kelas k on k.id = pd.id_kelas
+        where pd.id = id_peserta
+          and (pd.id_mentor = auth.uid() or k.id_mentor = auth.uid())
       )
     )
   );

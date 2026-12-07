@@ -445,6 +445,7 @@ function setupWaliEvents(navigate, showToast, identifier = null) {
           return
         }
 
+        window._currentWaliData = data
         document.title = `Laporan — ${data.peserta?.nama_lengkap || ''} | Quran Insight Academy`
         if (content) {
           content.style.display = 'block'
@@ -486,7 +487,7 @@ function setupWaliEvents(navigate, showToast, identifier = null) {
               <div style="font-size:52px;margin-bottom:16px;opacity:0.4;">🔍</div>
               <h3 style="color:#4F280C;">Peserta didik tidak ditemukan</h3>
               <p style="color:#81511D;font-size:14px;margin-top:8px;">
-                Tidak ada peserta didik aktif dengan nama "<strong>${q}</strong>". Pastikan ejaan sudah benar.
+                Tidak ada peserta didik aktif dengan nama "<strong>${escapeHtml(q)}</strong>". Pastikan ejaan sudah benar.
               </p>
             </div>`
           return
@@ -499,7 +500,7 @@ function setupWaliEvents(navigate, showToast, identifier = null) {
         content.style.display = 'block'
         content.innerHTML = `<div style="text-align:center;padding:48px;color:#e05c4b;">
           <i class="fa-solid fa-circle-exclamation" style="font-size:36px;margin-bottom:12px;"></i>
-          <p>Gagal memuat data: ${err.message}</p></div>`
+          <p>Gagal memuat data: ${escapeHtml(err?.message || 'Terjadi kesalahan koneksi.')}</p></div>`
       }
       showToast('Gagal memuat data. Periksa koneksi Anda.', 'error')
     }
@@ -682,20 +683,25 @@ function renderResultCards(results, showToast) {
 }
 
 function buildResultCard(p) {
-  const pctHadir = (p.total_hadir + p.total_izin + p.total_sakit + p.total_alpa) > 0
-    ? Math.round((p.total_hadir / (p.total_hadir + p.total_izin + p.total_sakit + p.total_alpa)) * 100)
-    : 0
+  const hasStats = p.total_hadir !== undefined && p.total_hadir !== null
+  const totalHadir = Number(p.total_hadir || 0)
+  const totalIzin  = Number(p.total_izin || 0)
+  const totalSakit = Number(p.total_sakit || 0)
+  const totalAlpa  = Number(p.total_alpa || 0)
+  const totalSesi  = totalHadir + totalIzin + totalSakit + totalAlpa
+  const pctHadir   = totalSesi > 0 ? Math.round((totalHadir / totalSesi) * 100) : 100
 
   const kelasLabel = p.nama_kelas || (p.jenis === 'privat' ? 'Program Privat' : '-')
   const statusHafalan = p.kitab_surat_terakhir
     ? `${p.kitab_surat_terakhir}${p.halaman_ayat_terakhir ? ' — ' + p.halaman_ayat_terakhir : ''}`
     : 'Belum ada catatan'
+  const safeId = Number(p.id) || 0
 
   return `
   <div style="background:white;border:1px solid rgba(129,81,29,0.15);border-radius:16px;
     padding:20px 24px;box-shadow:0 4px 16px rgba(0,0,0,0.06);
     transition:all 0.25s;cursor:pointer;display:block;"
-    onclick="openDetailWali(${p.id})"
+    onclick="openDetailWali(${safeId})"
     onmouseover="this.style.boxShadow='0 8px 32px rgba(240,175,67,0.2)';this.style.borderColor='rgba(240,175,67,0.4)'"
     onmouseout="this.style.boxShadow='0 4px 16px rgba(0,0,0,0.06)';this.style.borderColor='rgba(129,81,29,0.15)'">
 
@@ -706,35 +712,36 @@ function buildResultCard(p) {
           background:linear-gradient(135deg,#4F280C,#D4934E);flex-shrink:0;
           display:flex;align-items:center;justify-content:center;
           font-size:20px;font-weight:700;color:#fdf0e2;">
-          ${p.nama_lengkap.charAt(0)}
+          ${escapeHtml((p.nama_lengkap || '?').charAt(0))}
         </div>
         <div>
-          <div style="font-weight:700;color:#1a0a02;font-size:15px;">${p.nama_lengkap}</div>
+          <div style="font-weight:700;color:#1a0a02;font-size:15px;">${escapeHtml(p.nama_lengkap || '-')}</div>
           <div style="font-size:12px;color:#81511D;margin-top:2px;">
-            <i class="fa-solid fa-layer-group" style="color:#D4934E;"></i> ${kelasLabel}
+            <i class="fa-solid fa-layer-group" style="color:#D4934E;"></i> ${escapeHtml(kelasLabel)}
           </div>
           <div style="font-size:12px;color:#81511D;margin-top:2px;">
-            <i class="fa-solid fa-user-tie" style="color:#D4934E;"></i> ${p.nama_mentor || 'Belum ditentukan'}
+            <i class="fa-solid fa-user-tie" style="color:#D4934E;"></i> ${escapeHtml(p.nama_mentor || 'Belum ditentukan')}
           </div>
         </div>
       </div>
 
       <!-- Stats -->
       <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+        ${hasStats ? `
         <!-- Nilai -->
         <div style="text-align:center;min-width:72px;">
-          <div style="font-size:22px;font-weight:800;color:${scoreColor(p.rata_nilai)};">${p.rata_nilai || '-'}</div>
+          <div style="font-size:22px;font-weight:800;color:${scoreColor(p.rata_nilai)};">${escapeHtml(p.rata_nilai || '-')}</div>
           <div style="font-size:10px;color:#81511D;text-transform:uppercase;letter-spacing:0.5px;">Rata Nilai</div>
         </div>
         <!-- Kehadiran -->
         <div style="text-align:center;min-width:72px;">
-          <div style="font-size:22px;font-weight:800;color:${pctHadir >= 80 ? '#10b981' : pctHadir >= 60 ? '#F0AF43' : '#e05c4b'};">
-            ${pctHadir}%
+          <div style="font-size:22px;font-weight:800;color:${totalSesi === 0 ? '#81511D' : (pctHadir >= 80 ? '#10b981' : pctHadir >= 60 ? '#F0AF43' : '#e05c4b')};">
+            ${totalSesi > 0 ? pctHadir + '%' : '-'}
           </div>
           <div style="font-size:10px;color:#81511D;text-transform:uppercase;letter-spacing:0.5px;">Kehadiran</div>
-        </div>
+        </div>` : ''}
         <!-- Lihat Detail -->
-        <button onclick="event.stopPropagation();openDetailWali(${p.id})"
+        <button onclick="event.stopPropagation();openDetailWali(${safeId})"
           style="padding:9px 18px;border-radius:10px;border:none;cursor:pointer;
           background:linear-gradient(135deg,#d97706,#F0AF43);color:#1a0a02;
           font-weight:700;font-size:13px;white-space:nowrap;transition:all 0.2s;"
@@ -744,22 +751,23 @@ function buildResultCard(p) {
       </div>
     </div>
 
+    ${hasStats ? `
     <!-- Bottom info -->
     <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(129,81,29,0.1);
       display:flex;gap:20px;flex-wrap:wrap;">
       <div style="font-size:12.5px;color:#81511D;">
         <i class="fa-solid fa-book-quran" style="color:#F0AF43;"></i> 
-        <strong style="color:#4F280C;">Hafalan Terakhir:</strong> ${statusHafalan}
+        <strong style="color:#4F280C;">Hafalan Terakhir:</strong> ${escapeHtml(statusHafalan)}
       </div>
       <div style="font-size:12.5px;color:#81511D;">
         <i class="fa-regular fa-calendar-check" style="color:#10b981;"></i>
-        <strong style="color:#4F280C;">Hadir:</strong> ${p.total_hadir}x 
+        <strong style="color:#4F280C;">Hadir:</strong> ${totalHadir}x 
         &nbsp;<i class="fa-regular fa-calendar-times" style="color:#F0AF43;"></i>
-        <strong style="color:#4F280C;">Izin/Sakit:</strong> ${(p.total_izin || 0) + (p.total_sakit || 0)}x
+        <strong style="color:#4F280C;">Izin/Sakit:</strong> ${totalIzin + totalSakit}x
         &nbsp;<i class="fa-solid fa-triangle-exclamation" style="color:#e05c4b;font-size:11px;"></i>
-        <strong style="color:#4F280C;">Alpa:</strong> ${p.total_alpa || 0}x
+        <strong style="color:#4F280C;">Alpa:</strong> ${totalAlpa}x
       </div>
-    </div>
+    </div>` : ''}
   </div>`
 }
 
@@ -841,14 +849,14 @@ function buildDetailHTML(data) {
     <div class="wali-student-card">
       <div class="wali-student-info-row">
         <div class="wali-student-avatar">
-          ${peserta?.nama_lengkap?.charAt(0) || '?'}
+          ${escapeHtml(peserta?.nama_lengkap?.charAt(0) || '?')}
         </div>
         <div class="wali-student-meta">
-          <h2 class="wali-student-name">${peserta?.nama_lengkap || '-'}</h2>
+          <h2 class="wali-student-name">${escapeHtml(peserta?.nama_lengkap || '-')}</h2>
           <div class="wali-student-tags">
-            <span class="wali-tag"><i class="fa-solid fa-layer-group" style="color:#F0AF43;"></i> ${kelasLabel}</span>
-            <span class="wali-tag"><i class="fa-solid fa-user-tie" style="color:#F0AF43;"></i> ${mentor?.nama || 'Belum ditentukan'}</span>
-            ${kelas?.hari_jadwal ? `<span class="wali-tag"><i class="fa-solid fa-calendar" style="color:#F0AF43;"></i> ${kelas.hari_jadwal} ${kelas.jam_jadwal||''}</span>` : ''}
+            <span class="wali-tag"><i class="fa-solid fa-layer-group" style="color:#F0AF43;"></i> ${escapeHtml(kelasLabel)}</span>
+            <span class="wali-tag"><i class="fa-solid fa-user-tie" style="color:#F0AF43;"></i> ${escapeHtml(mentor?.nama || 'Belum ditentukan')}</span>
+            ${kelas?.hari_jadwal ? `<span class="wali-tag"><i class="fa-solid fa-calendar" style="color:#F0AF43;"></i> ${escapeHtml(kelas.hari_jadwal)} ${escapeHtml(kelas.jam_jadwal||'')}</span>` : ''}
           </div>
         </div>
       </div>
