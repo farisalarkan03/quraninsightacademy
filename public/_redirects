@@ -1,2 +1,9 @@
-/* SPA fallback routing — semua path diarahkan ke index.html */
-/*    /index.html   200
+# ============================================================
+# QIA — Cloudflare Pages Redirects
+# File: public/_redirects
+# Referensi: https://developers.cloudflare.com/pages/configuration/redirects/
+# ============================================================
+
+# SPA fallback: semua route non-aset diarahkan ke index.html.
+# Cloudflare Pages Functions (/api/*) tetap diproses lebih dulu.
+/*  /index.html  200

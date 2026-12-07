@@ -38,7 +38,7 @@ export async function renderMentor(app, navigate, showToastFn) {
 
   try {
     state.profile = await authService.getProfile()
-    if (!state.profile || state.profile.role !== 'mentor') {
+    if (!state.profile || state.profile.role !== 'mentor' || state.profile.status !== 'aktif') {
       renderMentorLogin(app, navigate, showToastFn)
       return
     }
@@ -280,7 +280,7 @@ function renderDashboard(main, showToast) {
   <div class="page-header">
     <div>
       <div class="page-title">Dashboard <span>Mentor</span></div>
-      <div class="page-breadcrumb">Selamat datang, ${state.profile?.nama || '—'}</div>
+      <div class="page-breadcrumb">Selamat datang, ${escapeHtml(state.profile?.nama || '—')}</div>
     </div>
     <div style="font-size:13px;color:var(--text-muted);">
       <i class="fa-regular fa-calendar"></i> ${new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
@@ -352,12 +352,12 @@ function renderDashboard(main, showToast) {
           <div style="width:36px;height:36px;border-radius:50%;
             background:linear-gradient(135deg,var(--brown-600),var(--brown-300));
             display:flex;align-items:center;justify-content:center;
-            font-weight:700;font-size:14px;color:#fdf0e2;flex-shrink:0;">${p.nama_lengkap.charAt(0)}</div>
+            font-weight:700;font-size:14px;color:#fdf0e2;flex-shrink:0;">${escapeHtml(p.nama_lengkap.charAt(0))}</div>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:600;color:var(--cream-100);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.nama_lengkap}</div>
-            <div style="font-size:11px;color:var(--text-card-muted);">${p.kelas?.nama_kelas || jenisLabel(p.jenis)}</div>
+            <div style="font-weight:600;color:var(--cream-100);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.nama_lengkap)}</div>
+            <div style="font-size:11px;color:var(--text-card-muted);">${escapeHtml(p.kelas?.nama_kelas || jenisLabel(p.jenis))}</div>
           </div>
-          <span class="${p.jenis==='bimbel'?'badge badge-gold':'badge badge-emerald'}">${p.jenis}</span>
+          <span class="${p.jenis==='bimbel'?'badge badge-gold':'badge badge-emerald'}">${escapeHtml(p.jenis)}</span>
         </div>`).join('')}
       </div>`}
   </div>`
@@ -391,20 +391,20 @@ function renderKelasSaya(main, showToast) {
             </div>
             <span class="badge badge-gold">${pesertaKelas.length} peserta didik</span>
           </div>
-          <h3 style="color:var(--cream-100);font-size:15px;margin-bottom:6px;">${k.nama_kelas}</h3>
-          <p style="font-size:12px;color:var(--text-card-muted);margin-bottom:14px;">${k.deskripsi || 'Tidak ada deskripsi'}</p>
+          <h3 style="color:var(--cream-100);font-size:15px;margin-bottom:6px;">${escapeHtml(k.nama_kelas)}</h3>
+          <p style="font-size:12px;color:var(--text-card-muted);margin-bottom:14px;">${escapeHtml(k.deskripsi || 'Tidak ada deskripsi')}</p>
           ${k.hari_jadwal ? `<div style="font-size:12px;color:var(--text-card-muted);margin-bottom:6px;">
-            <i class="fa-solid fa-calendar" style="color:#F0AF43;"></i> ${k.hari_jadwal}</div>` : ''}
+            <i class="fa-solid fa-calendar" style="color:#F0AF43;"></i> ${escapeHtml(k.hari_jadwal)}</div>` : ''}
           ${k.jam_jadwal ? `<div style="font-size:12px;color:var(--text-card-muted);margin-bottom:14px;">
-            <i class="fa-solid fa-clock" style="color:#F0AF43;"></i> ${k.jam_jadwal}</div>` : ''}
+            <i class="fa-solid fa-clock" style="color:#F0AF43;"></i> ${escapeHtml(k.jam_jadwal)}</div>` : ''}
           <div style="display:flex;flex-direction:column;gap:6px;max-height:120px;overflow-y:auto;">
             ${pesertaKelas.map(p=>`
             <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-card-muted);">
               <div style="width:24px;height:24px;border-radius:50%;
                 background:linear-gradient(135deg,var(--brown-600),var(--brown-400));
                 display:flex;align-items:center;justify-content:center;
-                font-size:11px;font-weight:700;color:#fdf0e2;flex-shrink:0;">${p.nama_lengkap.charAt(0)}</div>
-              ${p.nama_lengkap}
+                font-size:11px;font-weight:700;color:#fdf0e2;flex-shrink:0;">${escapeHtml(p.nama_lengkap.charAt(0))}</div>
+              ${escapeHtml(p.nama_lengkap)}
             </div>`).join('')}
           </div>
           <button onclick="openAbsensiMassal(${k.id})" class="btn btn-secondary btn-sm" style="width:100%;margin-top:14px;">
@@ -437,7 +437,7 @@ function renderAbsensiMassal(main, showToast) {
         <label class="form-label">Pilih Kelas</label>
         <select class="form-control" id="absensi-kelas-select">
           <option value="">-- Pilih Kelas --</option>
-          ${state.kelasList.map(k=>`<option value="${k.id}" ${state.selectedKelas?.id===k.id?'selected':''}>${k.nama_kelas}</option>`).join('')}
+          ${state.kelasList.map(k=>`<option value="${k.id}" ${state.selectedKelas?.id===k.id?'selected':''}>${escapeHtml(k.nama_kelas)}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -537,8 +537,8 @@ function renderAbsensiTable(santri) {
         <div style="width:34px;height:34px;border-radius:50%;
           background:linear-gradient(135deg,#d97706,#F0AF43);flex-shrink:0;
           display:flex;align-items:center;justify-content:center;
-          font-size:13px;font-weight:700;color:#1a0a02;">${row.nama.charAt(0)}</div>
-        <span style="font-weight:600;color:#ffffff;font-size:14px;letter-spacing:0.2px;">${row.nama}</span>
+          font-size:13px;font-weight:700;color:#1a0a02;">${escapeHtml(row.nama.charAt(0))}</div>
+        <span style="font-weight:600;color:#ffffff;font-size:14px;letter-spacing:0.2px;">${escapeHtml(row.nama)}</span>
       </div>
     </td>
     <td style="padding:10px 16px;text-align:center;">
@@ -553,14 +553,14 @@ function renderAbsensiTable(santri) {
     </td>
     <td style="padding:10px 16px;">
       <input type="text" class="form-control-light perkembangan-input" data-idx="${i}"
-        value="${row.perkembangan_materi}"
+        value="${escapeHtml(row.perkembangan_materi)}"
         placeholder="Perkembangan materi peserta didik ini…"
         style="font-size:12.5px;"
         onchange="updateAbsensiField(this,'perkembangan_materi')" />
     </td>
     <td style="padding:10px 16px;">
       <input type="text" class="form-control-light catatan-input" data-idx="${i}"
-        value="${row.catatan}"
+        value="${escapeHtml(row.catatan)}"
         placeholder="Catatan khusus…"
         style="font-size:12.5px;"
         onchange="updateAbsensiField(this,'catatan')" />
@@ -643,7 +643,7 @@ function renderSantriList(main, showToast) {
   ${isBimbel() && state.kelasList.length > 0 ? `
   <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;">
     <button class="btn btn-primary btn-sm active-kelas-tab" data-kelas-filter="all" onclick="filterByKelas('all',this)">Semua</button>
-    ${state.kelasList.map(k=>`<button class="btn btn-ghost btn-sm" data-kelas-filter="${k.id}" onclick="filterByKelas('${k.id}',this)">${k.nama_kelas}</button>`).join('')}
+    ${state.kelasList.map(k=>`<button class="btn btn-ghost btn-sm" data-kelas-filter="${k.id}" onclick="filterByKelas('${k.id}',this)">${escapeHtml(k.nama_kelas)}</button>`).join('')}
     <button class="btn btn-ghost btn-sm" data-kelas-filter="privat" onclick="filterByKelas('privat',this)">Privat</button>
   </div>` : ''}
 
@@ -691,12 +691,12 @@ function renderSantriGrid(list, showToast) {
       <div style="width:44px;height:44px;border-radius:50%;
         background:linear-gradient(135deg,var(--brown-600),var(--brown-300));
         display:flex;align-items:center;justify-content:center;
-        font-size:18px;font-weight:700;color:#fdf0e2;flex-shrink:0;">${p.nama_lengkap.charAt(0)}</div>
+        font-size:18px;font-weight:700;color:#fdf0e2;flex-shrink:0;">${escapeHtml(p.nama_lengkap.charAt(0))}</div>
       <div style="flex:1;min-width:0;">
-        <div style="font-weight:700;color:var(--cream-100);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.nama_lengkap}</div>
-        <div style="font-size:11.5px;color:var(--text-card-muted);">${p.kelas?.nama_kelas || jenisLabel(p.jenis)}</div>
+        <div style="font-weight:700;color:var(--cream-100);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.nama_lengkap)}</div>
+        <div style="font-size:11.5px;color:var(--text-card-muted);">${escapeHtml(p.kelas?.nama_kelas || jenisLabel(p.jenis))}</div>
       </div>
-      <span class="${p.jenis==='bimbel'?'badge badge-gold':'badge badge-emerald'}">${p.jenis}</span>
+      <span class="${p.jenis==='bimbel'?'badge badge-gold':'badge badge-emerald'}">${escapeHtml(p.jenis)}</span>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button onclick="event.stopPropagation();openSantriDetail(${p.id})" class="btn btn-secondary btn-sm" style="flex:1;">
@@ -736,11 +736,11 @@ function openPesertaDetail(pesertaId, main, showToast) {
           <div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <h2 style="margin:0;font-size:1.35rem;color:#ffffff;font-weight:800;letter-spacing:0.3px;">${escapeHtml(p.nama_lengkap)}</h2>
-              <span style="background:${p.jenis==='bimbel'?'#78350f':'#064e3b'};color:${p.jenis==='bimbel'?'#fde68a':'#a7f3d0'};border:1px solid ${p.jenis==='bimbel'?'#f59e0b':'#10b981'};padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;">${jenisLabel(p.jenis)}</span>
-              <span style="background:${p.status==='aktif'?'#064e3b':'#450a0a'};color:${p.status==='aktif'?'#a7f3d0':'#fecaca'};border:1px solid ${p.status==='aktif'?'#10b981':'#ef4444'};padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;">${(p.status||'aktif').toUpperCase()}</span>
+              <span style="background:${p.jenis==='bimbel'?'#78350f':'#064e3b'};color:${p.jenis==='bimbel'?'#fde68a':'#a7f3d0'};border:1px solid ${p.jenis==='bimbel'?'#f59e0b':'#10b981'};padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;">${escapeHtml(jenisLabel(p.jenis))}</span>
+              <span style="background:${p.status==='aktif'?'#064e3b':'#450a0a'};color:${p.status==='aktif'?'#a7f3d0':'#fecaca'};border:1px solid ${p.status==='aktif'?'#10b981':'#ef4444'};padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;">${escapeHtml((p.status||'aktif').toUpperCase())}</span>
             </div>
             <div style="font-size:13px;color:#e8d4bc;margin-top:4px;font-weight:500;">
-              ${p.usia ? p.usia + ' Tahun' : ''} ${p.jenis_kelamin ? '• ' + (p.jenis_kelamin==='L'?'Ikhwan (L)':'Akhwat (P)') : ''} • ID Santri: <strong style="color:#F0AF43;font-weight:800;">#${p.id}</strong>
+              ${p.usia ? escapeHtml(p.usia) + ' Tahun' : ''} ${p.jenis_kelamin ? '• ' + (p.jenis_kelamin==='L'?'Ikhwan (L)':'Akhwat (P)') : ''} • ID Santri: <strong style="color:#F0AF43;font-weight:800;">#${escapeHtml(p.id)}</strong>
             </div>
           </div>
         </div>
@@ -1225,7 +1225,7 @@ window.openBuatRekapModal = (pesertaId) => {
             const checked = !isAlready && idx < 8 ? 'checked' : ''
             return `
             <label style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:#180902;border:1px solid ${isAlready ? 'rgba(255,255,255,0.1)' : 'rgba(240,175,67,0.25)'};border-radius:8px;cursor:pointer;font-size:13px;color:#ffffff;">
-              <input type="checkbox" class="sesi-rekap-check" value="${kh.id}" data-tanggal="${kh.tanggal}" data-status="${kh.status_hadir}" ${checked} onchange="window._updateLiveRekapSummary()" />
+              <input type="checkbox" class="sesi-rekap-check" value="${kh.id}" data-tanggal="${escapeHtml(kh.tanggal)}" data-status="${escapeHtml(kh.status_hadir)}" ${checked} onchange="window._updateLiveRekapSummary()" />
               <span style="font-weight:700;color:#F0AF43;">${formatDate(kh.tanggal)}</span>
               <span style="font-size:11.5px;padding:2px 8px;border-radius:10px;font-weight:700;${khBadgeStyle(kh.status_hadir)}">${(kh.status_hadir||'hadir').toUpperCase()}</span>
               <span style="color:#d8bfa2;font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(kh.materi_pembahasan || kh.catatan_sesi || 'Sesi Belajar')}</span>
@@ -1766,8 +1766,13 @@ window.shareToWhatsApp = (pesertaId) => {
 
   closeMentorModal()
 
-  // Link khusus laporan peserta didik (langsung mengarah ke data santri bersangkutan)
-  const laporanUrl = `${window.location.origin}/wali?id=${pesertaId}`
+  // Tautan laporan memakai token akses per santri (bukan ID yang bisa ditebak)
+  const aksesToken = p.akses_token || p.token_akses || ''
+  if (!aksesToken) {
+    alert('Token akses santri belum tersedia. Hubungi admin untuk membuat token akses terlebih dahulu.')
+    return
+  }
+  const laporanUrl = `${window.location.origin}/wali?token=${encodeURIComponent(aksesToken)}`
 
   const msg = `Assalamu'alaikum Wr. Wb.
 
@@ -1778,6 +1783,8 @@ Berikut kami sampaikan bahwa laporan perkembangan belajar ananda *${p.nama_lengk
 👉 ${laporanUrl}
 
 Melalui tautan tersebut, Bapak/Ibu dapat melihat catatan kehadiran, capaian materi & hafalan, evaluasi mentor, serta mengunduh dokumen PDF rapor resmi ananda.
+
+*Mohon simpan tautan ini dan jangan dibagikan kepada orang lain demi keamanan data ananda.*
 
 Jazakumullah Khairan Katsiran atas perhatian dan kerjasamanya.
 

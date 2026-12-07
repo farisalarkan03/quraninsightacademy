@@ -87,25 +87,14 @@ function renderAdminLogin(app, navigate, showToast) {
       const user = loginData?.user
       if (!user) throw new Error('Login gagal, coba lagi.')
 
-      // Buat profile minimal langsung dari data auth (tidak perlu query DB dulu)
-      state.profile = {
-        id: user.id,
-        email: user.email,
-        nama: 'Administrator QIA',
-        role: 'admin',
-        status: 'aktif'
+      // WAJIB verifikasi role dari database. Jangan pernah mengasumsikan admin
+      // hanya karena login berhasil — user mentor juga bisa login.
+      const dbProfile = await authService.getProfile()
+      if (!dbProfile || dbProfile.role !== 'admin' || dbProfile.status !== 'aktif') {
+        await authService.logout()
+        throw new Error('Akun ini tidak memiliki akses administrator.')
       }
-
-      // Coba ambil profile lengkap dari DB secara non-blocking
-      try {
-        const { supabase } = await import('@/lib/supabase.js')
-        const { data: dbProfile } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .single()
-        if (dbProfile) state.profile = dbProfile
-      } catch(e) { /* tetap lanjut walau gagal */ }
+      state.profile = dbProfile
 
       showToast('Berhasil masuk sebagai Admin!', 'success')
       app.innerHTML = buildAdminShell()
@@ -332,8 +321,8 @@ function renderAdminDashboard(main, showToast) {
         <div style="padding:10px 14px;background:rgba(255,255,255,0.04);border-radius:10px;
           display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <div style="font-size:13px;font-weight:600;color:var(--cream-100);">${a.action}</div>
-            <div style="font-size:11px;color:var(--text-card-muted);">${a.entity_type||''} ${a.entity_id?'#'+a.entity_id:''}</div>
+            <div style="font-size:13px;font-weight:600;color:var(--cream-100);">${escapeHtml(a.action)}</div>
+            <div style="font-size:11px;color:var(--text-card-muted);">${escapeHtml(a.entity_type||'')} ${a.entity_id?'#'+escapeHtml(a.entity_id):''}</div>
           </div>
           <div style="font-size:11px;color:var(--text-card-muted);white-space:nowrap;">${fmtDate(a.created_at)}</div>
         </div>`).join('')}
@@ -435,15 +424,15 @@ async function renderMentorManage(main, showToast) {
         <tbody>
           ${mentors.length===0?`<tr><td colspan="6" style="text-align:center;padding:28px;color:#81511D;">Belum ada mentor.</td></tr>`:
             mentors.map(m=>`<tr>
-              <td><div style="font-weight:600;">${m.nama}</div></td>
-              <td><span style="font-size:12px;">${m.email}</span></td>
+              <td><div style="font-weight:600;">${escapeHtml(m.nama)}</div></td>
+              <td><span style="font-size:12px;">${escapeHtml(m.email)}</span></td>
               <td>${jenisChip(m.jenis_mentor)}</td>
-              <td><span style="font-size:13px;">${m.no_hp||'-'}</span></td>
+              <td><span style="font-size:13px;">${escapeHtml(m.no_hp||'-')}</span></td>
               <td>${statusChip(m.status)}</td>
               <td>
                 <div style="display:flex;gap:6px;">
-                  <button class="btn btn-ghost btn-sm" onclick="editMentor('${m.id}')" title="Edit Mentor"><i class="fa-solid fa-pen"></i></button>
-                  <button class="btn btn-warning btn-sm" onclick="changeMentorPassword('${m.id}','${m.nama.replace(/'/g,"&apos;")}')" title="Ubah Password" style="background:linear-gradient(135deg,#d97706,#b45309);color:#fff;border:none;"><i class="fa-solid fa-key"></i></button>
+                  <button class="btn btn-ghost btn-sm" onclick="editMentor('${escapeJsAttr(m.id)}')" title="Edit Mentor"><i class="fa-solid fa-pen"></i></button>
+                  <button class="btn btn-warning btn-sm" onclick="changeMentorPassword('${escapeJsAttr(m.id)}','${escapeJsAttr(m.nama)}')" title="Ubah Password" style="background:linear-gradient(135deg,#d97706,#b45309);color:#fff;border:none;"><i class="fa-solid fa-key"></i></button>
                   ${m.status==='aktif'?
                     `<button class="btn btn-danger btn-sm" onclick="toggleMentorStatus('${m.id}','nonaktif')" title="Nonaktifkan"><i class="fa-solid fa-ban"></i></button>`:
                     `<button class="btn btn-success btn-sm" onclick="toggleMentorStatus('${m.id}','aktif')" title="Aktifkan"><i class="fa-solid fa-check"></i></button>`}
@@ -458,8 +447,8 @@ async function renderMentorManage(main, showToast) {
       if (!m) return
       showModal('Edit Mentor', `
       <div style="display:flex;flex-direction:column;gap:14px;">
-        <div class="form-group"><label class="form-label">Nama</label><input type="text" class="form-control" id="em-nama" value="${m.nama}" /></div>
-        <div class="form-group"><label class="form-label">No HP</label><input type="text" class="form-control" id="em-nohp" value="${m.no_hp||''}" /></div>
+        <div class="form-group"><label class="form-label">Nama</label><input type="text" class="form-control" id="em-nama" value="${escapeHtml(m.nama)}" /></div>
+        <div class="form-group"><label class="form-label">No HP</label><input type="text" class="form-control" id="em-nohp" value="${escapeHtml(m.no_hp||'')}" /></div>
         <div class="form-group"><label class="form-label">Jenis Mentor</label>
           <select class="form-control" id="em-jenis">
             <option value="bimbel" ${m.jenis_mentor==='bimbel'?'selected':''}>Bimbel</option>
@@ -596,20 +585,20 @@ async function renderKelasManage(main, showToast) {
               <span class="ms" style="font-size:22px;color:#221104;">school</span>
             </div>
             <div>
-              <h3 style="color:var(--cream-100);font-size:14px;">${k.nama_kelas}</h3>
-              <div style="font-size:12px;color:var(--text-card-muted);">${k.mentor?.nama || 'Belum ada mentor'}</div>
+              <h3 style="color:var(--cream-100);font-size:14px;">${escapeHtml(k.nama_kelas)}</h3>
+              <div style="font-size:12px;color:var(--text-card-muted);">${escapeHtml(k.mentor?.nama || 'Belum ada mentor')}</div>
             </div>
           </div>
-          ${k.hari_jadwal?`<div style="font-size:12px;color:var(--text-card-muted);margin-bottom:4px;"><i class="fa-solid fa-calendar" style="color:#F0AF43;"></i> ${k.hari_jadwal}</div>`:''}
-          ${k.jam_jadwal?`<div style="font-size:12px;color:var(--text-card-muted);margin-bottom:10px;"><i class="fa-solid fa-clock" style="color:#F0AF43;"></i> ${k.jam_jadwal}</div>`:''}
+          ${k.hari_jadwal?`<div style="font-size:12px;color:var(--text-card-muted);margin-bottom:4px;"><i class="fa-solid fa-calendar" style="color:#F0AF43;"></i> ${escapeHtml(k.hari_jadwal)}</div>`:''}
+          ${k.jam_jadwal?`<div style="font-size:12px;color:var(--text-card-muted);margin-bottom:10px;"><i class="fa-solid fa-clock" style="color:#F0AF43;"></i> ${escapeHtml(k.jam_jadwal)}</div>`:''}
           <div style="font-size:13px;color:var(--cream-100);margin-bottom:8px;"><i class="fa-solid fa-users" style="color:#10b981;"></i> ${santriKelas.length} / ${k.kapasitas||20} peserta didik</div>
           <!-- Santri list mini -->
           <div style="max-height:80px;overflow-y:auto;margin-bottom:12px;">
-            ${santriKelas.map(p=>`<div style="font-size:12px;color:var(--text-card-muted);padding:2px 0;">• ${p.nama_lengkap}</div>`).join('')}
+            ${santriKelas.map(p=>`<div style="font-size:12px;color:var(--text-card-muted);padding:2px 0;">• ${escapeHtml(p.nama_lengkap)}</div>`).join('')}
           </div>
           <div style="display:flex;gap:8px;">
             <button class="btn btn-secondary btn-sm" onclick="editKelas(${k.id})"><i class="fa-solid fa-pen"></i> Edit</button>
-            <button class="btn btn-ghost btn-sm" onclick="kelolaSantriKelas(${k.id},'${k.nama_kelas}')">
+            <button class="btn btn-ghost btn-sm" onclick="kelolaSantriKelas(${k.id},'${escapeJsAttr(k.nama_kelas)}')">
               <i class="fa-solid fa-user-plus"></i> Kelola Peserta Didik
             </button>
           </div>
@@ -624,7 +613,7 @@ async function renderKelasManage(main, showToast) {
       <div class="form-group"><label class="form-label">Assign Mentor</label>
         <select class="form-control" id="nk-mentor">
           <option value="">-- Pilih Mentor --</option>
-          ${mentors.filter(m=>m.jenis_mentor==='bimbel'||m.jenis_mentor==='keduanya').map(m=>`<option value="${m.id}">${m.nama}</option>`).join('')}
+          ${mentors.filter(m=>m.jenis_mentor==='bimbel'||m.jenis_mentor==='keduanya').map(m=>`<option value="${m.id}">${escapeHtml(m.nama)}</option>`).join('')}
         </select>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -656,12 +645,12 @@ async function renderKelasManage(main, showToast) {
     if (!k) return
     showModal('Edit Kelas', `
     <div style="display:flex;flex-direction:column;gap:14px;">
-      <div class="form-group"><label class="form-label">Nama Kelas</label><input type="text" class="form-control" id="ek-nama" value="${k.nama_kelas}" /></div>
-      <div class="form-group"><label class="form-label">Deskripsi</label><textarea class="form-control" id="ek-desc" rows="2">${k.deskripsi||''}</textarea></div>
+      <div class="form-group"><label class="form-label">Nama Kelas</label><input type="text" class="form-control" id="ek-nama" value="${escapeHtml(k.nama_kelas)}" /></div>
+      <div class="form-group"><label class="form-label">Deskripsi</label><textarea class="form-control" id="ek-desc" rows="2">${escapeHtml(k.deskripsi||'')}</textarea></div>
       <div class="form-group"><label class="form-label">Assign Mentor</label>
         <select class="form-control" id="ek-mentor">
           <option value="">-- Pilih Mentor --</option>
-          ${mentors.filter(m=>m.jenis_mentor==='bimbel'||m.jenis_mentor==='keduanya').map(m=>`<option value="${m.id}" ${k.id_mentor===m.id?'selected':''}>${m.nama}</option>`).join('')}
+          ${mentors.filter(m=>m.jenis_mentor==='bimbel'||m.jenis_mentor==='keduanya').map(m=>`<option value="${m.id}" ${k.id_mentor===m.id?'selected':''}>${escapeHtml(m.nama)}</option>`).join('')}
         </select>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -702,7 +691,7 @@ async function renderKelasManage(main, showToast) {
           santriDiKelas.map(p=>`
           <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;
             background:rgba(255,255,255,0.05);border-radius:8px;margin-bottom:6px;">
-            <span style="font-size:13px;color:var(--cream-100);">${p.nama_lengkap}</span>
+            <span style="font-size:13px;color:var(--cream-100);">${escapeHtml(p.nama_lengkap)}</span>
             <button class="btn btn-danger btn-sm" onclick="pindahSantriKelas(${p.id}, null, this.closest('.modal-backdrop'))">
               <i class="fa-solid fa-xmark"></i> Hapus dari Kelas
             </button>
@@ -714,7 +703,7 @@ async function renderKelasManage(main, showToast) {
         </div>
         <select class="form-control" id="ss-add-santri" style="margin-bottom:10px;">
           <option value="">-- Pilih Peserta Didik --</option>
-          ${santriLain.map(p=>`<option value="${p.id}">${p.nama_lengkap} ${p.id_kelas?'(sudah di kelas lain)':''}</option>`).join('')}
+          ${santriLain.map(p=>`<option value="${p.id}">${escapeHtml(p.nama_lengkap)} ${p.id_kelas?'(sudah di kelas lain)':''}</option>`).join('')}
         </select>
         <button class="btn btn-primary btn-sm" onclick="tambahSantriKeKelas(${kelasId})">
           <i class="fa-solid fa-plus"></i> Tambahkan
@@ -768,16 +757,16 @@ async function renderPesertaManage(main, showToast) {
         <tbody>
           ${list.length===0?`<tr><td colspan="5" style="text-align:center;padding:28px;color:#81511D;">Tidak ada peserta didik ditemukan.</td></tr>`:
             list.map(p=>`<tr>
-              <td><div style="font-weight:600;">${p.nama_lengkap}</div><div style="font-size:11px;color:#81511D;">${p.nama_wali||''}</div></td>
+              <td><div style="font-weight:600;">${escapeHtml(p.nama_lengkap)}</div><div style="font-size:11px;color:#81511D;">${escapeHtml(p.nama_wali||'')}</div></td>
               <td>${jenisChip(p.jenis)}</td>
-              <td><span style="font-size:13px;">${p.mentor?.nama||'-'}</span></td>
+              <td><span style="font-size:13px;">${escapeHtml(p.mentor?.nama||'-')}</span></td>
               <td>${statusChip(p.status)}</td>
               <td>
                 <div style="display:flex;gap:6px;">
-                  <button class="btn btn-ghost btn-sm" title="Lihat Laporan" onclick="lihatLaporanPeserta(${p.id},'${(p.nama_lengkap||'').replace(/'/g,"\\'")}')\" style="color:#0ea5e9;"><i class="fa-solid fa-chart-line"></i></button>
+                  <button class="btn btn-ghost btn-sm" title="Lihat Laporan" onclick="lihatLaporanPeserta(${p.id},'${escapeJsAttr(p.nama_lengkap)}')" style="color:#0ea5e9;"><i class="fa-solid fa-chart-line"></i></button>
                   <button class="btn btn-ghost btn-sm" title="Edit Peserta" onclick="editPeserta(${p.id})"><i class="fa-solid fa-pen"></i></button>
                   <button class="btn btn-ghost btn-sm" title="Nonaktifkan" onclick="nonaktifPeserta(${p.id})" style="color:#d97706;"><i class="fa-solid fa-ban"></i></button>
-                  <button class="btn btn-danger btn-sm" title="Hapus Permanen" onclick="hapusPeserta(${p.id}, '${(p.nama_lengkap||'').replace(/'/g,"\\'")}')"><i class="fa-solid fa-trash-can"></i></button>
+                  <button class="btn btn-danger btn-sm" title="Hapus Permanen" onclick="hapusPeserta(${p.id}, '${escapeJsAttr(p.nama_lengkap)}')"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
               </td>
             </tr>`).join('')}
@@ -898,13 +887,14 @@ async function renderPesertaManage(main, showToast) {
 
         const getStatusChip = (st) => {
           const s = String(st || '').toLowerCase()
+          const safe = escapeHtml(st || '-')
           if (s === 'hadir' || s === 'lancar') {
-            return `<span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(16,185,129,0.15);color:#047857;border:1px solid rgba(16,185,129,0.35);">● ${st}</span>`
+            return `<span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(16,185,129,0.15);color:#047857;border:1px solid rgba(16,185,129,0.35);">● ${safe}</span>`
           }
           if (s === 'alpa' || s === 'perlu_ulang' || s === 'perlu_latihan') {
-            return `<span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(239,68,68,0.15);color:#b91c1c;border:1px solid rgba(239,68,68,0.35);">● ${st}</span>`
+            return `<span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(239,68,68,0.15);color:#b91c1c;border:1px solid rgba(239,68,68,0.35);">● ${safe}</span>`
           }
-          return `<span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(249,115,22,0.15);color:#c2410c;border:1px solid rgba(249,115,22,0.35);">● ${st || '-'}</span>`
+          return `<span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(249,115,22,0.15);color:#c2410c;border:1px solid rgba(249,115,22,0.35);">● ${safe}</span>`
         }
 
         if (tab === 'kehadiran') {
@@ -923,8 +913,8 @@ async function renderPesertaManage(main, showToast) {
                   ${kehadiran.map((h,i)=>`<tr id="lrow-kehadiran-${i}" style="background:${i%2===0?'#ffffff':'#fdfaf6'};border-bottom:1px solid rgba(129,81,29,0.1);">
                     <td style="padding:9px 12px;"><strong style="color:#2b1406;font-size:12.5px;">${h.tanggal||'-'}</strong></td>
                     <td style="padding:9px 12px;">${getStatusChip(h.status_hadir)}</td>
-                    <td style="padding:9px 12px;"><span style="color:#2b1406;font-size:12.5px;font-weight:600;">${h.materi_pembahasan||'-'}</span></td>
-                    <td style="padding:9px 12px;"><span style="color:#4F280C;font-size:12px;line-height:1.45;">${h.catatan_sesi||h.perkembangan_materi||'-'}</span></td>
+                    <td style="padding:9px 12px;"><span style="color:#2b1406;font-size:12.5px;font-weight:600;">${escapeHtml(h.materi_pembahasan||'-')}</span></td>
+                    <td style="padding:9px 12px;"><span style="color:#4F280C;font-size:12px;line-height:1.45;">${escapeHtml(h.catatan_sesi||h.perkembangan_materi||'-')}</span></td>
                     <td style="padding:9px 12px;text-align:center;">
                       <div style="display:flex;gap:5px;justify-content:center;">
                         <button title="Edit" onclick="editLaporan('kehadiran',${i})" style="padding:4px 9px;border-radius:6px;background:#ffffff;border:1.5px solid rgba(240,175,67,0.6);color:#b45309;cursor:pointer;font-size:12px;transition:all 0.15s;" onmouseover="this.style.background='#fef3c7'" onmouseout="this.style.background='#ffffff'"><i class="fa-solid fa-pen"></i></button>
@@ -951,10 +941,10 @@ async function renderPesertaManage(main, showToast) {
                 <tbody>
                   ${kemajuan.map((k,i)=>`<tr id="lrow-kemajuan-${i}" style="background:${i%2===0?'#ffffff':'#fdfaf6'};border-bottom:1px solid rgba(129,81,29,0.1);">
                     <td style="padding:9px 12px;"><strong style="color:#2b1406;font-size:12.5px;">${k.tanggal||'-'}</strong></td>
-                    <td style="padding:9px 12px;"><strong style="color:#2b1406;font-size:13.5px;">${k.kitab_surat||'-'}</strong></td>
-                    <td style="padding:9px 12px;"><span style="color:#4F280C;font-size:12.5px;font-weight:600;">${k.halaman_ayat||'-'}</span></td>
+                    <td style="padding:9px 12px;"><strong style="color:#2b1406;font-size:13.5px;">${escapeHtml(k.kitab_surat||'-')}</strong></td>
+                    <td style="padding:9px 12px;"><span style="color:#4F280C;font-size:12.5px;font-weight:600;">${escapeHtml(k.halaman_ayat||'-')}</span></td>
                     <td style="padding:9px 12px;">${getStatusChip(k.status_kelancaran)}</td>
-                    <td style="padding:9px 12px;"><span style="color:#4F280C;font-size:12px;line-height:1.45;">${k.catatan_hafalan||'-'}</span></td>
+                    <td style="padding:9px 12px;"><span style="color:#4F280C;font-size:12px;line-height:1.45;">${escapeHtml(k.catatan_hafalan||'-')}</span></td>
                     <td style="padding:9px 12px;text-align:center;">
                       <div style="display:flex;gap:5px;justify-content:center;">
                         <button title="Edit" onclick="editLaporan('kemajuan',${i})" style="padding:4px 9px;border-radius:6px;background:#ffffff;border:1.5px solid rgba(240,175,67,0.6);color:#b45309;cursor:pointer;font-size:12px;transition:all 0.15s;" onmouseover="this.style.background='#fef3c7'" onmouseout="this.style.background='#ffffff'"><i class="fa-solid fa-pen"></i></button>
@@ -1025,9 +1015,9 @@ async function renderPesertaManage(main, showToast) {
                   ${['hadir','izin','sakit','alpa'].map(s=>`<option value="${s}" ${row.status_hadir===s?'selected':''}>${s}</option>`).join('')}
                 </select></div>
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Materi</label>
-                <input type="text" id="el-materi" value="${row.materi_pembahasan||''}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
+                <input type="text" id="el-materi" value="${escapeHtml(row.materi_pembahasan||'')}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Catatan Sesi</label>
-                <textarea id="el-catatan" rows="2" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:500;">${row.catatan_sesi||row.perkembangan_materi||''}</textarea></div>
+                <textarea id="el-catatan" rows="2" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:500;">${escapeHtml(row.catatan_sesi||row.perkembangan_materi||'')}</textarea></div>
             </div>`
         } else if (tabel === 'kemajuan') {
           formHTML = `
@@ -1035,15 +1025,15 @@ async function renderPesertaManage(main, showToast) {
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Tanggal</label>
                 <input type="date" id="el-tgl" value="${row.tanggal||''}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Kitab/Surah</label>
-                <input type="text" id="el-kitab" value="${row.kitab_surat||''}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
+                <input type="text" id="el-kitab" value="${escapeHtml(row.kitab_surat||'')}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Halaman/Ayat</label>
-                <input type="text" id="el-halaman" value="${row.halaman_ayat||''}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
+                <input type="text" id="el-halaman" value="${escapeHtml(row.halaman_ayat||'')}" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Status Kelancaran</label>
                 <select id="el-kelancaran" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;">
                   ${['lancar','cukup','perlu_latihan'].map(s=>`<option value="${s}" ${row.status_kelancaran===s?'selected':''}>${s}</option>`).join('')}
                 </select></div>
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Catatan Hafalan</label>
-                <textarea id="el-catatan" rows="2" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:500;">${row.catatan_hafalan||''}</textarea></div>
+                <textarea id="el-catatan" rows="2" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:500;">${escapeHtml(row.catatan_hafalan||'')}</textarea></div>
             </div>`
         } else if (tabel === 'penilaian') {
           formHTML = `
@@ -1059,7 +1049,7 @@ async function renderPesertaManage(main, showToast) {
               <div><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Nilai Kelancaran (1-5)</label>
                 <input type="number" id="el-kelnilai" value="${row.nilai_kelancaran||''}" class="form-control" min="1" max="5" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:600;" /></div>
               <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:700;color:#4F280C;display:block;margin-bottom:4px;">Catatan</label>
-                <textarea id="el-catatan" rows="2" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:500;">${row.catatan||''}</textarea></div>
+                <textarea id="el-catatan" rows="2" class="form-control" style="background:#ffffff;border:1.5px solid rgba(129,81,29,0.3);color:#2b1406;font-weight:500;">${escapeHtml(row.catatan||'')}</textarea></div>
             </div>`
         }
 
@@ -1136,7 +1126,7 @@ function buildPesertaForm(p, mentors, kelasList) {
   return `
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
     <div class="form-group" style="grid-column:1/-1"><label class="form-label">Nama Lengkap</label>
-      <input type="text" class="form-control" id="pf-nama" value="${p?.nama_lengkap||''}" placeholder="Nama lengkap peserta didik" /></div>
+      <input type="text" class="form-control" id="pf-nama" value="${escapeHtml(p?.nama_lengkap||'')}" placeholder="Nama lengkap peserta didik" /></div>
     <div class="form-group"><label class="form-label">Jenis Kelamin</label>
       <select class="form-control" id="pf-jk">
         <option value="L" ${p?.jenis_kelamin==='L'?'selected':''}>Laki-laki</option>
@@ -1150,15 +1140,15 @@ function buildPesertaForm(p, mentors, kelasList) {
     <div class="form-group" id="pf-kelas-group"><label class="form-label">Kelas (Bimbel)</label>
       <select class="form-control" id="pf-kelas" onchange="handleKelasChange()">
         <option value="">-- Pilih Kelas --</option>
-        ${kelasList.map(k=>`<option value="${k.id}" data-mentor="${k.id_mentor||k.mentor?.id||''}" ${p?.id_kelas===k.id?'selected':''}>${k.nama_kelas}${k.mentor?.nama ? ' (Mentor: ' + k.mentor.nama + ')' : ''}</option>`).join('')}
+        ${kelasList.map(k=>`<option value="${k.id}" data-mentor="${k.id_mentor||k.mentor?.id||''}" ${p?.id_kelas===k.id?'selected':''}>${escapeHtml(k.nama_kelas)}${k.mentor?.nama ? ' (Mentor: ' + escapeHtml(k.mentor.nama) + ')' : ''}</option>`).join('')}
       </select></div>
     <div class="form-group"><label class="form-label">Assign Mentor</label>
       <select class="form-control" id="pf-mentor">
         <option value="">-- Pilih Mentor --</option>
-        ${mentors.map(m=>`<option value="${m.id}" ${p?.id_mentor===m.id?'selected':''}>${m.nama} (${m.jenis_mentor})</option>`).join('')}
+        ${mentors.map(m=>`<option value="${m.id}" ${p?.id_mentor===m.id?'selected':''}>${escapeHtml(m.nama)} (${escapeHtml(m.jenis_mentor)})</option>`).join('')}
       </select></div>
     <div class="form-group" style="grid-column:1/-1"><label class="form-label">Catatan Umum</label>
-      <textarea class="form-control" id="pf-catatan" rows="2">${p?.catatan_umum||''}</textarea></div>
+      <textarea class="form-control" id="pf-catatan" rows="2">${escapeHtml(p?.catatan_umum||'')}</textarea></div>
   </div>`
 }
 
@@ -1363,7 +1353,7 @@ async function loadSSData(tab, showToast) {
     state.ssData[tab] = data
     renderSSGrid(data, showToast)
   } catch(e) {
-    scroll.innerHTML = `<div style="padding:40px;text-align:center;color:#e05c4b;"><i class="fa-solid fa-triangle-exclamation" style="font-size:32px;margin-bottom:12px;display:block;"></i>${e.message}</div>`
+    scroll.innerHTML = `<div style="padding:40px;text-align:center;color:#e05c4b;"><i class="fa-solid fa-triangle-exclamation" style="font-size:32px;margin-bottom:12px;display:block;"></i>${escapeHtml(e.message)}</div>`
     showToast('Gagal memuat data: ' + e.message, 'error')
   }
 }
@@ -1416,11 +1406,11 @@ function renderSSGrid(rawData, showToast) {
         ${cols.map(c => {
           const val = row[c]
           return `<td class="ss-cell" data-row="${ri}" data-col="${c}" data-id="${row.id||row._id||''}">
-            <div class="ss-cell-inner ${getValClass(c,val)}" title="${val||''}">${val === null || val === undefined ? '' : String(val)}</div>
+            <div class="ss-cell-inner ${getValClass(c,val)}" title="${escapeHtml(val)}">${val === null || val === undefined ? '' : escapeHtml(String(val))}</div>
           </td>`
         }).join('')}
         <td style="text-align:center;padding:4px 6px;border-right:1px solid #e8edf2;border-bottom:1px solid #e8edf2;">
-          <button class="btn btn-ghost btn-sm" style="color:#ef4444;padding:3px 7px;border-radius:4px;cursor:pointer;" title="Hapus dari database" onclick="deleteSSRow('${row.id||row._id||''}', '${state.ssActiveTab}', '${(row.nama_lengkap||row.nama||'').replace(/'/g, "\\'")}')">
+          <button class="btn btn-ghost btn-sm" style="color:#ef4444;padding:3px 7px;border-radius:4px;cursor:pointer;" title="Hapus dari database" onclick="deleteSSRow('${row.id||row._id||''}', '${escapeJsAttr(state.ssActiveTab)}', '${escapeJsAttr(row.nama_lengkap||row.nama||'')}')">
             <i class="fa-solid fa-trash-can" style="font-size:12px;"></i>
           </button>
         </td>
@@ -1690,14 +1680,35 @@ window.closeModal = closeModal
 // ── Helpers ─────────────────────────────────────────────────
 function jenisChip(jenis) {
   const map = { bimbel:'badge-gold', privat:'badge-emerald', keduanya:'badge-blue' }
-  return `<span class="badge ${map[jenis]||'badge-gray'}">${jenis||'-'}</span>`
+  return `<span class="badge ${map[jenis]||'badge-gray'}">${escapeHtml(jenis || '-')}</span>`
 }
 function statusChip(status) {
+  const s = escapeHtml(status || '-')
   return status === 'aktif'
     ? `<span class="badge badge-emerald">● Aktif</span>`
-    : `<span class="badge badge-red">● ${status}</span>`
+    : `<span class="badge badge-red">● ${s}</span>`
 }
 function fmtDate(d) {
   if (!d) return '-'
   return new Date(d).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+}
+function escapeHtml(str) {
+  if (str === null || str === undefined) return ''
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+// Escape untuk nilai string di dalam inline JS (onclick="fn('...')")
+function escapeJsAttr(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\r?\n/g, '\\n')
 }

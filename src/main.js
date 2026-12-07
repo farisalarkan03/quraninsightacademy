@@ -11,13 +11,22 @@ import { renderMentor }  from '@/pages/mentor.js'
 import { renderWali }    from '@/pages/portal-wali.js'
 
 // ── Global toast helper ─────────────────────────────────────
+function escapeToastHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+
 export function showToast(message, type = 'info', duration = 3500) {
   const container = document.getElementById('toast-container')
   if (!container) return
   const icons = { success: 'fa-circle-check', error: 'fa-circle-xmark', info: 'fa-circle-info' }
   const toast = document.createElement('div')
   toast.className = `toast toast-${type}`
-  toast.innerHTML = `<i class="fa-solid ${icons[type] || 'fa-circle-info'} toast-icon"></i> ${message}`
+  toast.innerHTML = `<i class="fa-solid ${icons[type] || 'fa-circle-info'} toast-icon"></i> ${escapeToastHtml(message)}`
   container.appendChild(toast)
   requestAnimationFrame(() => { requestAnimationFrame(() => { toast.classList.add('show') }) })
   setTimeout(() => {

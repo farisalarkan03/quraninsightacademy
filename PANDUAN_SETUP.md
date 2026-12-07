@@ -139,11 +139,18 @@ Di GAS editor:
 
 ## Akun Default Admin
 
-Setelah `setupAwal()` dijalankan:
-- **Email:** `admin@qia.id`
-- **Password:** `Admin123!`
+`setupAwal()` **tidak lagi membuat akun admin default**. Ini disengaja agar tidak ada
+kredensial yang tertanam di source code / repository publik.
 
-> ⚠️ **Harap ganti password segera setelah login pertama!**
+Setelah `setupAwal()` dijalankan:
+1. Buat akun admin secara manual dengan **password acak yang kuat** (minimal 12 karakter,
+   kombinasi huruf besar/kecil, angka, dan simbol).
+2. Simpan hash password tersebut di kolom `password_hash` pada sheet `Admin`
+   (gunakan fungsi `hashPassword` di Apps Script Editor).
+3. Jangan pernah menulis password asli ke dalam kode, dokumentasi, atau Git.
+
+> ⚠️ Jika sebelumnya pernah memakai password default lama, **segera ganti** karena
+> password tersebut sudah pernah terekspos di repository.
 
 ---
 

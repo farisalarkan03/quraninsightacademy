@@ -10,11 +10,13 @@ export function renderWali(app, navigate, showToast) {
   document.title = 'Portal Wali — Quran Insight Academy'
   const params = new URLSearchParams(window.location.search)
   const directId = params.get('id') || params.get('santri')
-  app.innerHTML = buildWaliHTML(directId)
-  setupWaliEvents(navigate, showToast, directId)
+  const token = params.get('token')
+  const identifier = token || directId
+  app.innerHTML = buildWaliHTML(identifier)
+  setupWaliEvents(navigate, showToast, identifier)
 }
 
-function buildWaliHTML(directId) {
+function buildWaliHTML(identifier) {
   return `
 <div style="min-height:100vh;background:#f3e9dc;font-family:'Plus Jakarta Sans',sans-serif;">
 
@@ -28,11 +30,11 @@ function buildWaliHTML(directId) {
         <span class="ms" style="font-size:19px;color:#221104;">menu_book</span>
       </div>
       <div class="wali-nav-title-group">
-        <div class="wali-nav-title">${directId ? 'Laporan Santri' : 'Portal Wali'}</div>
+        <div class="wali-nav-title">${identifier ? 'Laporan Santri' : 'Portal Wali'}</div>
         <div class="wali-nav-subtitle">Quran Insight Academy</div>
       </div>
     </div>
-    ${directId ? `
+    ${identifier ? `
     <button onclick="window.navigateTo('/wali')" class="wali-search-other-btn" title="Cari Santri Lain">
       <i class="fa-solid fa-magnifying-glass"></i> <span class="wali-btn-label">Santri Lain</span>
     </button>
@@ -40,7 +42,7 @@ function buildWaliHTML(directId) {
   </nav>
 
   <!-- Hero Header -->
-  ${directId ? `
+  ${identifier ? `
   <div style="background:linear-gradient(135deg,#1a0a02 0%,#221104 60%,#3a1c08 100%);
     padding:32px 24px 36px;text-align:center;position:relative;overflow:hidden;">
     <div style="position:relative;z-index:1;">
@@ -118,7 +120,7 @@ function buildWaliHTML(directId) {
   <!-- Results Area -->
   <div id="wali-results" style="max-width:960px;margin:0 auto;padding:28px 24px 60px;">
     <!-- Default: panduan -->
-    ${!directId ? `
+    ${!identifier ? `
     <div id="wali-guide" style="text-align:center;padding:48px 24px;">
       <div style="margin-bottom:16px;"><span class="ms" style="font-size:64px;color:#81511D;opacity:0.4;">search</span></div>
       <h3 style="color:#4F280C;font-size:1.1rem;margin-bottom:8px;">Cari Nama Peserta Didik</h3>
@@ -128,7 +130,7 @@ function buildWaliHTML(directId) {
     </div>
     ` : ''}
 
-    <div id="wali-loading" style="${directId ? 'display:block;' : 'display:none;'}text-align:center;padding:48px;">
+    <div id="wali-loading" style="${identifier ? 'display:block;' : 'display:none;'}text-align:center;padding:48px;">
       <div style="width:40px;height:40px;border:3px solid rgba(240,175,67,0.2);
         border-top-color:#F0AF43;border-radius:50%;animation:spin 0.8s linear infinite;
         margin:0 auto 16px;"></div>
@@ -419,11 +421,11 @@ function setupWaliEvents(navigate, showToast, directId = null) {
     })
   }
 
-  // JIKA DIRECT ID ADA: LANGSUNG LOAD DATA SANTRI KE HALAMAN
-  if (directId) {
+  // JIKA ADA ID/TOKEN: LANGSUNG LOAD DATA SANTRI KE HALAMAN
+  if (identifier) {
     (async () => {
       try {
-        const data = await waliService.getPesertaDetail(directId)
+        const data = await waliService.getPesertaDetail(identifier)
         if (loading) loading.style.display = 'none'
         if (!data || !data.peserta) {
           if (content) {
@@ -433,7 +435,7 @@ function setupWaliEvents(navigate, showToast, directId = null) {
                 <div style="font-size:54px;margin-bottom:14px;">🔍</div>
                 <h3 style="color:#4F280C;font-size:1.25rem;font-weight:800;margin-bottom:8px;">Data Peserta Didik Tidak Ditemukan</h3>
                 <p style="color:#81511D;font-size:14px;max-width:440px;margin:0 auto 20px;line-height:1.6;">
-                  Laporan santri dengan ID <strong>#${directId}</strong> tidak ditemukan atau tautan sudah tidak aktif.
+                  Laporan santri tidak ditemukan atau tautan sudah tidak aktif.
                 </p>
                 <button onclick="window.navigateTo('/wali')" style="display:inline-flex;align-items:center;gap:8px;padding:11px 22px;border-radius:10px;border:none;background:linear-gradient(135deg,#d97706,#F0AF43);color:#1a0a02;font-weight:800;font-size:14px;cursor:pointer;">
                   <i class="fa-solid fa-magnifying-glass"></i> Cari Santri di Portal Wali
@@ -448,7 +450,7 @@ function setupWaliEvents(navigate, showToast, directId = null) {
           content.style.display = 'block'
           content.innerHTML = buildDetailHTML(data)
         }
-        await renderDetailCharts(directId, data)
+        await renderDetailCharts(identifier, data)
       } catch (err) {
         if (loading) loading.style.display = 'none'
         if (content) {

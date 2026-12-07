@@ -948,10 +948,13 @@ function setupAwal() {
   ['Admin','Mentor','PesertaDidik','Kemajuan','Penilaian','Kehadiran','PelajaranTambahan','CatatanMentor','Sessions','EmailLog'].forEach(function(n) { getSheet(n); });
   var adminSheet = getSheet('Admin');
   if (sheetToArray(adminSheet).length === 0) {
-    adminSheet.appendRow([generateId('ADM'), 'Administrator QIA', 'admin@qia.id', hashPassword('Admin123!'), nowStr()]);
-    Logger.log('Admin default: admin@qia.id / Admin123! — SEGERA GANTI PASSWORD!');
+    // TIDAK membuat akun admin dengan password default yang tertanam di source.
+    // Buat akun admin manual dengan password acak kuat (>=12 karakter),
+    // lalu simpan hash-nya di kolom password_hash (lihat fungsi hashPassword).
+    Logger.log('Setup selesai. Tambahkan akun admin manual dengan password acak kuat — JANGAN gunakan password default/dikonvensi.');
+  } else {
+    Logger.log('Setup selesai. Akun admin sudah ada — pastikan password kuat & unik.');
   }
-  Logger.log('Setup selesai!');
 }
 
 // Time-trigger bulanan — daftarkan di GAS Triggers

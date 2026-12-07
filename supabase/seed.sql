@@ -7,7 +7,8 @@
 -- PENTING: Jalankan langkah berikut di Supabase Dashboard SEBELUM script ini:
 -- 1. Buka Authentication → Users → Add User
 --    Email   : portalqia@gmail.com
---    Password: adminqia222
+--    Password: gunakan password kuat & unik (JANGAN gunakan password contoh/default).
+--              Minimal 12 karakter, kombinasi huruf besar/kecil, angka, dan simbol.
 --    ✓ Auto Confirm User (centang)
 -- 2. Salin UUID user yang baru dibuat, ganti nilai v_admin_id di bawah ini.
 

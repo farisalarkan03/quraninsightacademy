@@ -22,6 +22,26 @@ function flattenObject(obj, prefix = '') {
 }
 
 // ────────────────────────────────────────────────────────────
+// Helper: cegah formula injection pada CSV/Excel
+// Sel yang diawali = + - @ TAB atau CR bisa dieksekusi sebagai formula
+// saat file dibuka di Excel/Google Sheets.
+// ────────────────────────────────────────────────────────────
+function sanitizeSpreadsheetCell(value) {
+  if (value === null || value === undefined) return ''
+  const s = String(value)
+  if (/^[=+\-@\t\r]/.test(s)) return "'" + s
+  return s
+}
+
+function sanitizeRowForSpreadsheet(row) {
+  const out = {}
+  for (const [k, v] of Object.entries(row)) {
+    out[k] = typeof v === 'string' ? sanitizeSpreadsheetCell(v) : v
+  }
+  return out
+}
+
+// ────────────────────────────────────────────────────────────
 // Export ke CSV
 // ────────────────────────────────────────────────────────────
 export function exportToCSV(data, filename = 'export') {
@@ -29,10 +49,10 @@ export function exportToCSV(data, filename = 'export') {
   const flat = data.map(row => flattenObject(row))
   const headers = [...new Set(flat.flatMap(Object.keys))]
   const csvRows = [
-    headers.join(','),
+    headers.map(sanitizeSpreadsheetCell).join(','),
     ...flat.map(row =>
       headers.map(h => {
-        const val = row[h] ?? ''
+        const val = sanitizeSpreadsheetCell(row[h])
         const str = String(val).replace(/"/g, '""')
         return str.includes(',') || str.includes('"') || str.includes('\n') ? `"${str}"` : str
       }).join(',')
@@ -47,7 +67,7 @@ export function exportToCSV(data, filename = 'export') {
 // ────────────────────────────────────────────────────────────
 export function exportToExcel(data, filename = 'export', sheetName = 'Data') {
   if (!data || !data.length) { alert('Tidak ada data untuk diekspor.'); return }
-  const flat = data.map(row => flattenObject(row))
+  const flat = data.map(row => sanitizeRowForSpreadsheet(flattenObject(row)))
   const ws = XLSX.utils.json_to_sheet(flat)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, sheetName)
@@ -66,7 +86,7 @@ export function exportAllToExcel(tables, filename = 'QIA_DataLengkap') {
   const wb = XLSX.utils.book_new()
   for (const [name, data] of Object.entries(tables)) {
     if (!data || !data.length) continue
-    const flat = data.map(row => flattenObject(row))
+    const flat = data.map(row => sanitizeRowForSpreadsheet(flattenObject(row)))
     const ws = XLSX.utils.json_to_sheet(flat)
     const cols = Object.keys(flat[0] || {}).map(k => ({
       wch: Math.max(k.length, ...flat.map(r => String(r[k] ?? '').length))
@@ -200,7 +220,7 @@ export function printRaporPeserta(pesertaData, options = {}) {
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<title>Rapor — ${peserta?.nama_lengkap || ''} — ${rekapan?.judul_rekap || 'QIA'}</title>
+<title>Rapor — ${escapeNoteHtml(peserta?.nama_lengkap || '')} — ${escapeNoteHtml(rekapan?.judul_rekap || 'QIA')}</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap');
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -239,22 +259,22 @@ export function printRaporPeserta(pesertaData, options = {}) {
 <body>
 <div class="header">
   <h1>Quran Insight Academy</h1>
-  <p>${subTitle}</p>
-  <span class="badge">${badgeText}</span>
+  <p>${escapeNoteHtml(subTitle)}</p>
+  <span class="badge">${escapeNoteHtml(badgeText)}</span>
 </div>
 
 <div class="info-grid">
   <div class="info-card">
     <h3>Nama Peserta Didik</h3>
-    <div class="val">${peserta?.nama_lengkap || '-'}</div>
+    <div class="val">${escapeNoteHtml(peserta?.nama_lengkap || '-')}</div>
   </div>
   <div class="info-card">
     <h3>Kelas / Program</h3>
-    <div class="val">${kelas?.nama_kelas || (peserta?.jenis === 'privat' ? 'Program Privat' : '-')}</div>
+    <div class="val">${escapeNoteHtml(kelas?.nama_kelas || (peserta?.jenis === 'privat' ? 'Program Privat' : '-'))}</div>
   </div>
   <div class="info-card">
     <h3>Mentor / Ustadz</h3>
-    <div class="val">${mentor?.nama || '-'}</div>
+    <div class="val">${escapeNoteHtml(mentor?.nama || '-')}</div>
   </div>
   <div class="info-card">
     <h3>Rata-rata Nilai</h3>
@@ -265,7 +285,7 @@ export function printRaporPeserta(pesertaData, options = {}) {
 ${rekapan ? `
 <div class="rekap-eval-card">
   <div style="font-size:13px;font-weight:700;color:#166534;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
-    📋 Evaluasi Rekapan: ${rekapan.judul_rekap || 'Rekapan'}
+    📋 Evaluasi Rekapan: ${escapeNoteHtml(rekapan.judul_rekap || 'Rekapan')}
   </div>
   ${rekapan.catatan_evaluasi ? `<div class="note-paragraph" style="font-size:13px;color:#1e293b;line-height:1.6;margin-bottom:8px;"><strong>Catatan Mentor:</strong> ${formatNote(rekapan.catatan_evaluasi)}</div>` : ''}
   ${rekapan.rekomendasi ? `<div class="note-paragraph" style="font-size:13px;color:#166534;line-height:1.6;margin-bottom:6px;"><strong>Rekomendasi Kelanjutan:</strong> ${formatNote(rekapan.rekomendasi)}</div>` : ''}
@@ -287,10 +307,10 @@ ${rekapan ? `
   <tr><th>Tanggal</th><th>Kitab / Surah</th><th>Halaman / Ayat</th><th>Status</th></tr>
   ${kemajuanList.length > 0
     ? kemajuanList.map(k => `<tr>
-        <td>${k.tanggal || ''}</td>
-        <td>${k.kitab_surat || '-'}</td>
-        <td>${k.halaman_ayat || '-'}</td>
-        <td><span style="font-weight:600;text-transform:capitalize;">${k.status_kelancaran || '-'}</span></td>
+        <td>${escapeNoteHtml(k.tanggal || '')}</td>
+        <td>${escapeNoteHtml(k.kitab_surat || '-')}</td>
+        <td>${escapeNoteHtml(k.halaman_ayat || '-')}</td>
+        <td><span style="font-weight:600;text-transform:capitalize;">${escapeNoteHtml(k.status_kelancaran || '-')}</span></td>
       </tr>`).join('')
     : '<tr><td colspan="4" style="text-align:center;color:#81511D;font-style:italic;padding:12px;">Belum ada catatan kemajuan hafalan</td></tr>'
   }
@@ -301,7 +321,7 @@ ${catatanSesiList.length ? `
 ${catatanSesiList.map(c => {
   const badgeClass = c.status === 'hadir' ? 'badge-hadir' : c.status === 'izin' ? 'badge-izin' : c.status === 'sakit' ? 'badge-sakit' : c.status === 'alpa' ? 'badge-alpa' : ''
   return `<div class="note-box">
-  <div class="note-meta">${c.tanggal}${c.status ? ` &nbsp;·&nbsp; <span class="badge-status ${badgeClass}">${c.status}</span>` : ''}</div>
+  <div class="note-meta">${escapeNoteHtml(c.tanggal)}${c.status ? ` &nbsp;·&nbsp; <span class="badge-status ${badgeClass}">${escapeNoteHtml(c.status)}</span>` : ''}</div>
   <div class="note-text">${formatNote(c.catatan)}</div>
 </div>`
 }).join('')}` : ''}
@@ -310,7 +330,7 @@ ${catatan_mentor?.length ? `
 <h2 class="section">Catatan Mentor</h2>
 <table>
   <tr><th>Tanggal</th><th>Catatan</th></tr>
-  ${(catatan_mentor || []).slice(0,5).map(c => `<tr><td style="vertical-align:top;">${c.tanggal||''}</td><td class="note-cell">${formatNote(c.isi_catatan || '')}</td></tr>`).join('')}
+  ${(catatan_mentor || []).slice(0,5).map(c => `<tr><td style="vertical-align:top;">${escapeNoteHtml(c.tanggal||'')}</td><td class="note-cell">${formatNote(c.isi_catatan || '')}</td></tr>`).join('')}
 </table>` : ''}
 
 <div class="footer">
@@ -320,6 +340,7 @@ ${catatan_mentor?.length ? `
 </body></html>`
 
   const win = window.open('', '_blank', 'width=800,height=900')
+  if (!win) return
   win.document.write(html)
   win.document.close()
 }

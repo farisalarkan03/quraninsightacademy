@@ -6,25 +6,61 @@
 import { createClient } from '@supabase/supabase-js'
 
 // Konfigurasi Supabase — hardcoded untuk memastikan berjalan di semua environment
-const SUPABASE_URL         = import.meta.env.VITE_SUPABASE_URL  || 'https://wawamhpdthlttfttwjyc.supabase.co'
-const SUPABASE_ANON        = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indhd2FtaHBkdGhsdHRmdHR3anljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk2MjE4MzYsImV4cCI6MjEwNTE5NzgzNn0.zx35_sMK7z4CSw6b9OXzkFwpp3AsnVO1hOjQa42lAtg'
-const SUPABASE_SERVICE_KEY = import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indhd2FtaHBkdGhsdHRmdHR3anljIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4OTYyMTgzNiwiZXhwIjoyMTA1MTk3ODM2fQ.Y0YJb_boBNxiefIhyrD8Nss5EtaGW5o8KLCPnRjb16s'
+const SUPABASE_URL  = import.meta.env.VITE_SUPABASE_URL
+const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-export const isConfigured = true
+if (!SUPABASE_URL || !SUPABASE_ANON) {
+  console.error(
+    'Konfigurasi Supabase belum lengkap. Set VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY ' +
+    'di environment Cloudflare Pages / file .env.local.'
+  )
+}
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-  }
-})
+export const isConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON)
 
-// Admin client — hanya digunakan untuk operasi yang membutuhkan hak admin (ubah password)
-const supabaseAdmin = SUPABASE_SERVICE_KEY
-  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false }
+export const supabase = isConfigured
+  ? createClient(SUPABASE_URL, SUPABASE_ANON, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+      }
     })
   : null
+
+// ────────────────────────────────────────────────────────────
+// SERVER-SIDE ADMIN API
+// Operasi istimewa (buat user, reset password) TIDAK boleh memakai
+// service-role key di browser. Endpoint Cloudflare Pages Functions
+// memverifikasi JWT admin lalu memakai secret server-side.
+// ────────────────────────────────────────────────────────────
+async function callAdminApi(path, payload) {
+  const session = await authService.getSession()
+  if (!session?.access_token) {
+    throw new Error('Sesi login tidak valid. Silakan login ulang.')
+  }
+
+  let res
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify(payload),
+    })
+  } catch (e) {
+    throw new Error('Tidak dapat menghubungi server admin. Pastikan situs di-deploy di Cloudflare Pages.')
+  }
+
+  let body = null
+  try { body = await res.json() } catch (e) { /* ignore */ }
+
+  if (!res.ok) {
+    throw new Error(body?.error || `Operasi admin gagal (HTTP ${res.status}).`)
+  }
+  return body
+}
 
 
 // ────────────────────────────────────────────────────────────
@@ -164,20 +200,15 @@ export const adminService = {
   },
 
   async createMentor(email, password, profile) {
-    // Gunakan signUp standar (bukan admin API yang butuh service_role)
-    const { data: authData, error: authErr } = await supabase.auth.signUp({
-      email, password,
-      options: { data: { nama: profile.nama, role: 'mentor' } }
+    // Pembuatan akun auth hanya dapat dilakukan di server (service role).
+    // Endpoint memverifikasi bahwa pemanggil benar-benar admin.
+    return callAdminApi('/api/admin/create-mentor', {
+      email,
+      password,
+      nama: profile?.nama || '',
+      no_hp: profile?.no_hp || '',
+      jenis_mentor: profile?.jenis_mentor || 'keduanya',
     })
-    if (authErr) throw new Error('Gagal membuat akun: ' + authErr.message)
-    if (!authData?.user) throw new Error('Gagal membuat akun mentor.')
-    const userId = authData.user.id
-    // Upsert profile agar langsung tercatat meski trigger belum jalan
-    const { data, error } = await supabase.from('profiles').upsert({
-      id: userId, email, ...profile, role: 'mentor', status: 'aktif'
-    }).select().single()
-    if (error) throw new Error('Gagal menyimpan profil mentor: ' + error.message)
-    return data
   },
 
   async updateMentor(id, updates) {
@@ -187,14 +218,10 @@ export const adminService = {
   },
 
   async resetMentorPassword(userId, newPassword) {
-    if (!supabaseAdmin) {
-      throw new Error('Service role key belum dikonfigurasi. Tambahkan VITE_SUPABASE_SERVICE_ROLE_KEY di file .env')
-    }
-    const { data, error } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-      password: newPassword
+    return callAdminApi('/api/admin/reset-password', {
+      userId,
+      newPassword,
     })
-    if (error) throw new Error('Gagal mengubah password: ' + error.message)
-    return data
   },
 
   async getKelas(filter = {}) {
@@ -320,8 +347,8 @@ export const adminService = {
         console.error('adminService.getPesertaDetail error:', e)
       }
     }
-    // Demo Mode fallback
-    return waliService.getPesertaDetail(pId)
+    // Fallback demo mode tidak lagi memakai ID publik.
+    return null
   },
 
   async deleteRow(table, id) {
@@ -817,25 +844,45 @@ export const mentorService = {
 // ────────────────────────────────────────────────────────────
 
 export const waliService = {
-  // Cari peserta berdasarkan nama saja (tanpa kode akses)
+  // Cari peserta berdasarkan nama (untuk Portal Wali). Minimal 2 karakter.
   async searchPeserta(nama) {
-    const q = (nama || '').trim().toLowerCase()
-    if (!q) return []
+    const q = String(nama || '').trim()
+    if (q.length < 2) return []
 
     if (isConfigured) {
       try {
         const { data, error } = await supabase.rpc('search_peserta_wali_by_name', { p_nama: q })
-        if (!error && data) return data
-      } catch(e) {}
+        if (!error && Array.isArray(data)) return data
+      } catch (e) { /* fallback ke query langsung */ }
+
+      // Fallback query langsung (butuh policy/RPC yang sesuai di Supabase)
+      try {
+        const { data, error } = await supabase
+          .from('peserta_didik')
+          .select('id, nama_lengkap, jenis, kelas(nama_kelas), mentor:profiles(nama)')
+          .eq('status', 'aktif')
+          .ilike('nama_lengkap', `%${q}%`)
+          .order('nama_lengkap')
+          .limit(20)
+        if (!error && Array.isArray(data)) {
+          return data.map(p => ({
+            id: p.id,
+            nama_lengkap: p.nama_lengkap,
+            jenis: p.jenis,
+            nama_kelas: p.kelas?.nama_kelas || (p.jenis === 'privat' ? 'Program Privat' : '-'),
+            nama_mentor: p.mentor?.nama || 'Asatidz QIA',
+          }))
+        }
+      } catch (e) { /* lanjut ke demo */ }
     }
 
-    // Demo Mode fallback
+    // Demo/local fallback
     const all = getLocalStore('peserta', DEMO_PESERTA)
     const kelasList = getLocalStore('kelas', DEMO_KELAS)
     const mentorList = getLocalStore('profiles', DEMO_PROFILES)
-
     return all
-      .filter(p => p.nama_lengkap.toLowerCase().includes(q))
+      .filter(p => p.status === 'aktif' && String(p.nama_lengkap || '').toLowerCase().includes(q.toLowerCase()))
+      .slice(0, 20)
       .map(p => {
         const k = kelasList.find(c => c.id === p.id_kelas)
         const m = mentorList.find(x => x.id === p.id_mentor)
@@ -844,14 +891,37 @@ export const waliService = {
           nama_lengkap: p.nama_lengkap,
           jenis: p.jenis,
           nama_kelas: k?.nama_kelas || (p.jenis === 'privat' ? 'Program Privat' : '-'),
-          nama_mentor: m?.nama || 'Asatidz QIA'
+          nama_mentor: m?.nama || 'Asatidz QIA',
         }
       })
   },
 
-  // Detail lengkap peserta (untuk tampilan wali)
-  async getPesertaDetail(pesertaId) {
-    const pId = Number(pesertaId)
+  /**
+   * Ambil detail laporan peserta.
+   * - Jika identifier numerik: mode lama /wali?id=...
+   * - Jika string token panjang: mode token /wali?token=...
+   */
+  async getPesertaDetail(identifier) {
+    const raw = String(identifier || '').trim()
+    if (!raw) return null
+    const isId = /^\d+$/.test(raw)
+    if (!isId && raw.length < 16) return null
+    if (!isConfigured) {
+      // Demo fallback hanya untuk ID
+      if (!isId) return null
+      return this._getDemoDetail(Number(raw))
+    }
+
+    const rpcName = isId ? 'get_peserta_detail_wali' : 'get_peserta_detail_wali_by_token'
+    const rpcArg = isId ? { p_peserta_id: Number(raw) } : { p_token: raw }
+    const { data, error } = await supabase.rpc(rpcName, rpcArg)
+    if (error) {
+      // Fallback: jika mode ID dan RPC lama belum ada, coba query langsung
+      if (isId) return this._getDetailByIdFallback(Number(raw))
+      throw new Error('Gagal memuat laporan. Tautan mungkin sudah tidak berlaku.')
+    }
+    if (!data || !data.peserta) return isId ? this._getDetailByIdFallback(Number(raw)) : null
+
     const dedup = (list) => {
       if (!Array.isArray(list)) return []
       const m = new Map()
@@ -866,131 +936,90 @@ export const waliService = {
       return Array.from(m.values()).sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')))
     }
 
-    const rekapan = await this.getRekapanPeserta(pId)
+    data.kemajuan = dedup(data.kemajuan)
+    data.penilaian = dedup(data.penilaian)
+    data.riwayat_kehadiran = dedup(data.riwayat_kehadiran)
+    data.rekapan = Array.isArray(data.rekapan) ? data.rekapan : []
+    return data
+  },
 
-    if (isConfigured) {
-      try {
-        const { data, error } = await supabase.rpc('get_peserta_detail_wali', { p_peserta_id: pId })
-        if (!error && data && data.peserta) {
-          data.kemajuan = dedup(data.kemajuan)
-          data.penilaian = dedup(data.penilaian)
-          data.riwayat_kehadiran = dedup(data.riwayat_kehadiran)
-          data.rekapan = rekapan
-          return data
-        }
-      } catch(e) {}
+  async _getDetailByIdFallback(pId) {
+    try {
+      const [pd, kh, km, pn] = await Promise.all([
+        supabase.from('peserta_didik').select('*, mentor:profiles(nama), kelas(nama_kelas, hari_jadwal, jam_jadwal)').eq('id', pId).single(),
+        supabase.from('kehadiran').select('*').eq('id_peserta', pId).order('tanggal', { ascending: false }).limit(60),
+        supabase.from('kemajuan').select('*').eq('id_peserta', pId).order('tanggal', { ascending: false }).limit(30),
+        supabase.from('penilaian').select('*').eq('id_peserta', pId).order('tanggal', { ascending: false }).limit(30),
+      ])
+      if (pd.error || !pd.data) return null
+      const dedup = (list) => {
+        if (!Array.isArray(list)) return []
+        const m = new Map(); list.forEach(item => { if (!item?.tanggal) return; const k=String(item.tanggal).trim(); const ex=m.get(k); if(!ex || (Number(item.id)||0)>(Number(ex.id)||0)) m.set(k,item); });
+        return Array.from(m.values()).sort((a,b)=>String(b.tanggal||'').localeCompare(String(a.tanggal||'')));
+      }
+      const khList = dedup(kh.data || [])
+      const kmList = dedup(km.data || [])
+      const pnList = dedup(pn.data || [])
+      return {
+        peserta: pd.data,
+        mentor: pd.data.mentor || { nama: 'Belum ditentukan' },
+        kelas: pd.data.kelas || { nama_kelas: pd.data.jenis === 'privat' ? 'Program Privat' : '-' },
+        kemajuan: kmList,
+        penilaian: pnList,
+        kehadiran_summary: {
+          hadir: khList.filter(h => h.status_hadir === 'hadir').length,
+          izin:  khList.filter(h => h.status_hadir === 'izin').length,
+          sakit: khList.filter(h => h.status_hadir === 'sakit').length,
+          alpa:  khList.filter(h => h.status_hadir === 'alpa').length,
+          total: khList.length,
+        },
+        riwayat_kehadiran: khList,
+        rekapan: [],
+        catatan_mentor: [],
+      }
+    } catch (e) { return null }
+  },
 
-      // Fallback query langsung jika RPC belum dieksekusi di database Supabase
-      try {
-        const [pd, kh, km, pn] = await Promise.all([
-          supabase.from('peserta_didik').select('*, mentor:profiles(nama), kelas(nama_kelas)').eq('id', pId).single(),
-          supabase.from('kehadiran').select('*').eq('id_peserta', pId).order('tanggal', { ascending: false }),
-          supabase.from('kemajuan').select('*').eq('id_peserta', pId).order('tanggal', { ascending: false }),
-          supabase.from('penilaian').select('*').eq('id_peserta', pId).order('tanggal', { ascending: false }),
-        ])
-        if (pd.data) {
-          const khList = dedup(kh.data || [])
-          const kmList = dedup(km.data || [])
-          const pnList = dedup(pn.data || [])
-          const hadirCount = khList.filter(h => h.status_hadir === 'hadir').length
-          const izinCount  = khList.filter(h => h.status_hadir === 'izin').length
-          const sakitCount = khList.filter(h => h.status_hadir === 'sakit').length
-          const alpaCount  = khList.filter(h => h.status_hadir === 'alpa').length
-          return {
-            peserta: pd.data,
-            mentor: pd.data.mentor || { nama: 'Belum ditentukan' },
-            kelas: pd.data.kelas || { nama_kelas: pd.data.jenis === 'privat' ? 'Program Privat' : '-' },
-            kemajuan: kmList,
-            penilaian: pnList,
-            kehadiran_summary: {
-              hadir: hadirCount,
-              izin: izinCount,
-              sakit: sakitCount,
-              alpa: alpaCount,
-              total: khList.length
-            },
-            riwayat_kehadiran: khList,
-            rekapan,
-            catatan_mentor: []
-          }
-        }
-      } catch(e) {}
-    }
-
-    // Demo Mode detail builder
+  _getDemoDetail(pId) {
     const all = getLocalStore('peserta', DEMO_PESERTA)
-    const p = all.find(x => x.id === pId)
+    const p = all.find(x => Number(x.id) === Number(pId))
     if (!p) return null
-
     const kelasList = getLocalStore('kelas', DEMO_KELAS)
     const mentorList = getLocalStore('profiles', DEMO_PROFILES)
-    const k = kelasList.find(c => c.id === p?.id_kelas)
-    const m = mentorList.find(x => x.id === p?.id_mentor)
-    const kemajuan = dedup(getLocalStore('kemajuan', DEMO_KEMAJUAN).filter(x => x.id_peserta === pId))
-    const kehadiran = dedup(getLocalStore('kehadiran', DEMO_KEHADIRAN).filter(x => x.id_peserta === pId))
-    const penilaian = dedup(getLocalStore('penilaian', DEMO_PENILAIAN).filter(x => x.id_peserta === pId))
-
-    const hadirCount = kehadiran.filter(h => h.status_hadir === 'hadir').length
-    const izinCount  = kehadiran.filter(h => h.status_hadir === 'izin').length
-    const sakitCount = kehadiran.filter(h => h.status_hadir === 'sakit').length
-    const alpaCount  = kehadiran.filter(h => h.status_hadir === 'alpa').length
-
+    const k = kelasList.find(c => c.id === p.id_kelas)
+    const m = mentorList.find(x => x.id === p.id_mentor)
+    const dedup = (list) => {
+      const mm = new Map(); (list||[]).forEach(item=>{ if(!item?.tanggal) return; const kk=String(item.tanggal); const ex=mm.get(kk); if(!ex||(Number(item.id)||0)>(Number(ex.id)||0)) mm.set(kk,item); });
+      return Array.from(mm.values()).sort((a,b)=>String(b.tanggal||'').localeCompare(String(a.tanggal||'')));
+    }
+    const kemajuan = dedup(getLocalStore('kemajuan', DEMO_KEMAJUAN).filter(x => Number(x.id_peserta) === Number(pId)))
+    const kehadiran = dedup(getLocalStore('kehadiran', DEMO_KEHADIRAN).filter(x => Number(x.id_peserta) === Number(pId)))
+    const penilaian = dedup(getLocalStore('penilaian', DEMO_PENILAIAN).filter(x => Number(x.id_peserta) === Number(pId)))
     return {
-      peserta: p,
-      mentor: m || { nama: 'Belum ditentukan' },
+      peserta: p, mentor: m || { nama: 'Belum ditentukan' },
       kelas: k || { nama_kelas: p.jenis === 'privat' ? 'Program Privat' : '-' },
-      kemajuan,
-      penilaian,
-      kehadiran_summary: {
-        hadir: hadirCount,
-        izin: izinCount,
-        sakit: sakitCount,
-        alpa: alpaCount,
-        total: kehadiran.length
-      },
-      riwayat_kehadiran: kehadiran,
-      rekapan,
-      catatan_mentor: []
+      kemajuan, penilaian,
+      kehadiran_summary: { hadir: kehadiran.filter(h=>h.status_hadir==='hadir').length, izin: kehadiran.filter(h=>h.status_hadir==='izin').length, sakit: kehadiran.filter(h=>h.status_hadir==='sakit').length, alpa: kehadiran.filter(h=>h.status_hadir==='alpa').length, total: kehadiran.length },
+      riwayat_kehadiran: kehadiran, rekapan: [], catatan_mentor: [],
     }
   },
 
-  async getRekapanPeserta(pesertaId) {
-    const pId = Number(pesertaId)
-    if (isConfigured) {
-      try {
-        const { data, error } = await supabase
-          .from('rekapan_laporan')
-          .select('*')
-          .eq('id_peserta', pId)
-          .order('created_at', { ascending: false })
-        if (!error && data) return data
-      } catch(e) {}
-    }
-    const all = getLocalStore('rekapan_laporan', [])
-    return all.filter(r => Number(r.id_peserta) === pId)
-  },
+  // Data chart nilai & kehadiran untuk Portal Wali (token atau ID)
+  async getChartDataPeserta(identifier) {
+    const raw = String(identifier || '').trim()
+    if (!raw) return { penilaian: [], kehadiran: [], kemajuan: [] }
+    const isId = /^\d+$/.test(raw)
+    if (!isId && raw.length < 16) return { penilaian: [], kehadiran: [], kemajuan: [] }
+    if (!isConfigured) return { penilaian: [], kehadiran: [], kemajuan: [] }
 
-  // Data chart nilai & kehadiran untuk Portal Wali
-  async getChartDataPeserta(pesertaId) {
-    const pId = Number(pesertaId)
-    if (isConfigured) {
-      try {
-        const { data, error } = await supabase.rpc('get_peserta_charts_wali', { p_peserta_id: pId })
-        if (!error && data) return data
-      } catch(e) {}
-      try {
-        const [penilaian, kehadiran, kemajuan] = await Promise.all([
-          supabase.from('penilaian').select('tanggal, nilai_angka').eq('id_peserta', pId).order('tanggal').limit(20),
-          supabase.from('kehadiran').select('tanggal, status_hadir, materi_pembahasan').eq('id_peserta', pId).order('tanggal').limit(60),
-          supabase.from('kemajuan').select('tanggal, kitab_surat, halaman_ayat').eq('id_peserta', pId).order('tanggal').limit(20),
-        ])
-        if (penilaian.data) return { penilaian: penilaian.data, kehadiran: kehadiran.data, kemajuan: kemajuan.data }
-      } catch(e) {}
+    const rpcName = isId ? 'get_peserta_charts_wali' : 'get_peserta_charts_wali_by_token'
+    const rpcArg = isId ? { p_peserta_id: Number(raw) } : { p_token: raw }
+    const { data, error } = await supabase.rpc(rpcName, rpcArg)
+    if (error) throw error
+    return {
+      penilaian: data?.penilaian || [],
+      kehadiran: data?.kehadiran || [],
+      kemajuan: [],
     }
-
-    const penilaian = getLocalStore('penilaian', DEMO_PENILAIAN).filter(x => x.id_peserta === pId)
-    const kehadiran = getLocalStore('kehadiran', DEMO_KEHADIRAN).filter(x => x.id_peserta === pId)
-    const kemajuan = getLocalStore('kemajuan', DEMO_KEMAJUAN).filter(x => x.id_peserta === pId)
-    return { penilaian, kehadiran, kemajuan }
   },
 }
