@@ -5,9 +5,13 @@
 
 import { createClient } from '@supabase/supabase-js'
 
+function cleanEnvValue(val) {
+  return String(val || '').trim().replace(/^['"]+|['"]+$/g, '').trim()
+}
+
 // Konfigurasi Supabase — mendukung build-time VITE_* maupun runtime /api/public-config
-let SUPABASE_URL  = import.meta.env.VITE_SUPABASE_URL || ''
-let SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+let SUPABASE_URL  = cleanEnvValue(import.meta.env.VITE_SUPABASE_URL)
+let SUPABASE_ANON = cleanEnvValue(import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 function createSupabaseClient(url, anonKey) {
   return createClient(url, anonKey, {

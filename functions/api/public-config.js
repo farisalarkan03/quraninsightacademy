@@ -40,6 +40,10 @@ function isValidHttpsUrl(raw) {
   }
 }
 
+function cleanEnv(val) {
+  return String(val || '').trim().replace(/^['"]+|['"]+$/g, '').trim()
+}
+
 export async function onRequest(context) {
   const { request, env } = context
 
@@ -47,15 +51,23 @@ export async function onRequest(context) {
     return json({ error: 'Metode tidak diizinkan.' }, 405, 'no-store')
   }
 
-  const rawUrl = String(env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim()
-  const rawAnon = String(env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '').trim()
+  const rawUrl = cleanEnv(
+    env.VITE_SUPABASE_URL || env.SUPABASE_URL || env.PUBLIC_SUPABASE_URL
+  )
+  const rawAnon = cleanEnv(
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.PUBLIC_SUPABASE_ANON_KEY
+  )
 
   const supabaseUrl = isValidHttpsUrl(rawUrl) ? rawUrl : ''
+  const serviceRole = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)
 
   // Pastikan key yang dikirim BUKAN service_role key
   const isForbiddenKey =
     !rawAnon ||
-    (env.SUPABASE_SERVICE_ROLE_KEY && rawAnon === String(env.SUPABASE_SERVICE_ROLE_KEY).trim()) ||
+    (serviceRole && rawAnon === serviceRole) ||
     isServiceRoleJwt(rawAnon)
 
   const supabaseAnonKey = isForbiddenKey ? '' : rawAnon
@@ -64,6 +76,8 @@ export async function onRequest(context) {
   return json(
     {
       configured,
+      hasUrl: Boolean(supabaseUrl),
+      hasAnonKey: Boolean(supabaseAnonKey),
       supabaseUrl: configured ? supabaseUrl : '',
       supabaseAnonKey: configured ? supabaseAnonKey : '',
     },
