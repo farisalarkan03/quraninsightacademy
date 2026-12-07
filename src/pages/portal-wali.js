@@ -398,7 +398,7 @@ function buildWaliHTML(identifier) {
 `
 }
 
-function setupWaliEvents(navigate, showToast, directId = null) {
+function setupWaliEvents(navigate, showToast, identifier = null) {
   window.navigateTo = (path) => navigate(path)
 
   const input   = document.getElementById('wali-search-input')
@@ -455,7 +455,7 @@ function setupWaliEvents(navigate, showToast, directId = null) {
         if (loading) loading.style.display = 'none'
         if (content) {
           content.style.display = 'block'
-          content.innerHTML = `<div style="text-align:center;padding:48px;color:#e05c4b;"><p>Gagal memuat laporan: ${err.message}</p></div>`
+          content.innerHTML = `<div style="text-align:center;padding:48px;color:#e05c4b;"><p>Gagal memuat laporan: ${escapeHtml(err.message || 'Terjadi kesalahan.')}</p></div>`
         }
       }
     })()

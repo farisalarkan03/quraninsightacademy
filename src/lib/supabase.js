@@ -98,6 +98,7 @@ function setLocalStore(key, val) {
 
 export const authService = {
   async login(email, password) {
+    if (!supabase) throw new Error('Supabase belum dikonfigurasi.')
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
     return data
@@ -105,10 +106,11 @@ export const authService = {
 
   async logout() {
     localStorage.removeItem('qia_demo_session')
-    try { await supabase.auth.signOut() } catch(e) {}
+    try { if (supabase) await supabase.auth.signOut() } catch(e) {}
   },
 
   async getSession() {
+    if (!supabase) return null
     try {
       const { data: { session } } = await supabase.auth.getSession()
       return session || null
@@ -118,6 +120,7 @@ export const authService = {
   },
 
   async getProfile() {
+    if (!supabase) return null
     const session = await this.getSession()
     if (!session?.user?.id) return null
     try {
@@ -132,6 +135,7 @@ export const authService = {
   },
 
   onAuthStateChange(callback) {
+    if (!supabase) return { data: { subscription: { unsubscribe() {} } } }
     return supabase.auth.onAuthStateChange(callback)
   },
 }
