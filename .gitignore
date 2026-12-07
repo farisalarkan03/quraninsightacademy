@@ -4,3 +4,9 @@ dist/
 .env.local
 .dev.vars
 .wrangler/
+
+# graphify generated graph (rebuild with: graphify . --code-only)
+graphify-out/
+
+# local AI tool config (may contain machine-specific paths)
+.gemini/
