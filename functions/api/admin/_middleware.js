@@ -19,6 +19,10 @@ function json(body, status = 200) {
   })
 }
 
+function cleanEnv(val) {
+  return String(val || '').trim().replace(/^['"]+|['"]+$/g, '').trim()
+}
+
 export async function onRequest(context) {
   const { request, env, next } = context
 
@@ -32,11 +36,24 @@ export async function onRequest(context) {
     return json({ error: 'Sesi tidak ditemukan. Silakan login ulang.' }, 401)
   }
 
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
-    return json({ error: 'Server admin belum dikonfigurasi.' }, 500)
+  const supabaseUrl = cleanEnv(
+    env.SUPABASE_URL || env.VITE_SUPABASE_URL || env.PUBLIC_SUPABASE_URL
+  )
+  const serviceRoleKey = cleanEnv(env.SUPABASE_SERVICE_ROLE_KEY)
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    const missing = []
+    if (!supabaseUrl) missing.push('SUPABASE_URL')
+    if (!serviceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY')
+    return json(
+      {
+        error: `Server admin belum dikonfigurasi (${missing.join(' & ')} belum diatur di Environment Variables Cloudflare Pages).`,
+      },
+      500
+    )
   }
 
-  const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 

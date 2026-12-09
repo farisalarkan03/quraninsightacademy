@@ -540,18 +540,39 @@ async function renderMentorManage(main, showToast) {
       </div>
     </div>`,
     async () => {
-      const email = document.getElementById('nm-email').value
+      const nama  = document.getElementById('nm-nama').value.trim()
+      const email = document.getElementById('nm-email').value.trim()
       const pw    = document.getElementById('nm-pw').value
-      if (!email || !pw) { showToast('Isi email dan password.', 'info'); return }
+      const noHp  = document.getElementById('nm-nohp').value.trim()
+      const jenis = document.getElementById('nm-jenis').value
+
+      if (!nama)            { showToast('Isi nama lengkap mentor.', 'info'); return }
+      if (!email || !pw)    { showToast('Isi email dan password.', 'info'); return }
+      if (pw.length < 8)    { showToast('Password minimal 8 karakter.', 'info'); return }
+
+      const saveBtn = document.getElementById('modal-save-btn')
+      const origHtml = saveBtn ? saveBtn.innerHTML : ''
+      if (saveBtn) {
+        saveBtn.disabled = true
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...'
+      }
+
       try {
         await adminService.createMentor(email, pw, {
-          nama: document.getElementById('nm-nama').value,
-          no_hp: document.getElementById('nm-nohp').value,
-          jenis_mentor: document.getElementById('nm-jenis').value,
+          nama,
+          no_hp: noHp,
+          jenis_mentor: jenis,
         })
         showToast('Mentor berhasil ditambahkan!', 'success')
         closeModal(); renderMentorManage(main, showToast)
-      } catch(e) { showToast('Gagal: ' + e.message, 'error') }
+      } catch(e) {
+        showToast('Gagal: ' + e.message, 'error')
+      } finally {
+        if (saveBtn && document.body.contains(saveBtn)) {
+          saveBtn.disabled = false
+          saveBtn.innerHTML = origHtml
+        }
+      }
     })
   })
 }
