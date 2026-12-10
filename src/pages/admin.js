@@ -134,14 +134,11 @@ function buildAdminShell() {
       <div class="nav-item" data-view="kelas" id="nav-kelas">
         <i class="fa-solid fa-door-open"></i> Kelas (Bimbel)
       </div>
-      <div class="nav-item" data-view="peserta" id="nav-peserta">
-        <i class="fa-solid fa-users"></i> Peserta Didik
-      </div>
       <div class="nav-item" data-view="privat" id="nav-privat">
-        <i class="fa-solid fa-user"></i> Privat
+        <i class="fa-solid fa-user"></i> Peserta Privat
       </div>
       <div class="nav-item" data-view="bimbel" id="nav-bimbel">
-        <i class="fa-solid fa-people-group"></i> Bimbel
+        <i class="fa-solid fa-people-group"></i> Peserta Bimbel
       </div>
       <div class="sidebar-nav-label">Data & Ekspor</div>
       <div class="nav-item" data-view="spreadsheet" id="nav-spreadsheet">
@@ -222,7 +219,6 @@ function renderAdminView(view, showToast) {
       break
     case 'mentor':      renderMentorManage(main, showToast);            break
     case 'kelas':       renderKelasManage(main, showToast);             break
-    case 'peserta':     renderPesertaManage(main, showToast);           break
     case 'privat':      renderPesertaManage(main, showToast, 'privat'); break
     case 'bimbel':      renderPesertaManage(main, showToast, 'bimbel'); break
     case 'spreadsheet': renderSpreadsheet(main, showToast);      break
