@@ -129,7 +129,7 @@ function buildAdminShell() {
       </div>
       <div class="sidebar-nav-label">Manajemen</div>
       <div class="nav-item" data-view="mentor" id="nav-mentor">
-        <i class="fa-solid fa-chalkboard-user"></i> Mentor / Asatidz
+        <i class="fa-solid fa-chalkboard-user"></i> Mentor
       </div>
       <div class="nav-item" data-view="kelas" id="nav-kelas">
         <i class="fa-solid fa-door-open"></i> Kelas (Bimbel)
@@ -1348,26 +1348,26 @@ async function renderPembayaranManage(main, showToast) {
     </div>
   </div>` : ''}
 
-  <div class="stats-grid" style="margin-bottom:22px;">
-    <div class="stat-card gold">
+  <div class="stats-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px;">
+    <div class="stat-card gold" style="padding:16px 18px;">
       <div class="stat-icon"><i class="fa-solid fa-wallet"></i></div>
-      <div class="stat-value" style="font-size:22px;">${formatRupiah(totalLunas)}</div>
-      <div class="stat-label">Total Pemasukan Lunas</div>
+      <div class="stat-value" style="font-size:20px;line-height:1.2;">${formatRupiah(totalLunas)}</div>
+      <div class="stat-label" style="font-size:12px;">Total Pemasukan Lunas</div>
     </div>
-    <div class="stat-card red">
+    <div class="stat-card red" style="padding:16px 18px;">
       <div class="stat-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div>
-      <div class="stat-value" style="font-size:22px;">${formatRupiah(totalTagihan)}</div>
-      <div class="stat-label">Potensi / Tagihan Belum Lunas</div>
+      <div class="stat-value" style="font-size:20px;line-height:1.2;">${formatRupiah(totalTagihan)}</div>
+      <div class="stat-label" style="font-size:12px;">Potensi / Tagihan Belum Lunas</div>
     </div>
-    <div class="stat-card orange">
+    <div class="stat-card orange" style="padding:16px 18px;">
       <div class="stat-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
-      <div class="stat-value">${warningItems.length}</div>
-      <div class="stat-label">Peserta Perlu Ditagih</div>
+      <div class="stat-value" style="font-size:20px;line-height:1.2;">${warningItems.length}</div>
+      <div class="stat-label" style="font-size:12px;">Peserta Perlu Ditagih</div>
     </div>
-    <div class="stat-card green">
+    <div class="stat-card green" style="padding:16px 18px;">
       <div class="stat-icon"><i class="fa-solid fa-hand-holding-dollar"></i></div>
-      <div class="stat-value">${countBayarAwal}</div>
-      <div class="stat-label">Skema Bayar di Awal</div>
+      <div class="stat-value" style="font-size:20px;line-height:1.2;">${countBayarAwal}</div>
+      <div class="stat-label" style="font-size:12px;">Skema Bayar di Awal</div>
     </div>
   </div>
 
@@ -1396,12 +1396,26 @@ async function renderPembayaranManage(main, showToast) {
     const filterVal = document.getElementById('pay-filter-status')?.value || 'semua'
     const q = (document.getElementById('pay-search')?.value || '').toLowerCase()
 
-    const filtered = items.filter(item => {
-      if (q && !item.nama_lengkap.toLowerCase().includes(q)) return false
-      if (filterVal === 'peringatan') return item.needs_warning
-      if (filterVal === 'semua') return true
-      return item.billing_status === filterVal
-    })
+    const statusPriority = {
+      belum_lunas: 0,
+      jatuh_tempo: 1,
+      berjalan: 2,
+      tanpa_paket: 3,
+      lunas_awal: 4,
+    }
+    const filtered = items
+      .filter(item => {
+        if (q && !item.nama_lengkap.toLowerCase().includes(q)) return false
+        if (filterVal === 'peringatan') return item.needs_warning
+        if (filterVal === 'semua') return true
+        return item.billing_status === filterVal
+      })
+      .sort((a, b) => {
+        const pa = statusPriority[a.billing_status] ?? 9
+        const pb = statusPriority[b.billing_status] ?? 9
+        if (pa !== pb) return pa - pb
+        return (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '', 'id')
+      })
 
     document.getElementById('pembayaran-table-wrapper').innerHTML = `
     <div class="table-wrapper">
