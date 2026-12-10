@@ -137,6 +137,12 @@ function buildAdminShell() {
       <div class="nav-item" data-view="peserta" id="nav-peserta">
         <i class="fa-solid fa-users"></i> Peserta Didik
       </div>
+      <div class="nav-item" data-view="privat" id="nav-privat">
+        <i class="fa-solid fa-user"></i> Privat
+      </div>
+      <div class="nav-item" data-view="bimbel" id="nav-bimbel">
+        <i class="fa-solid fa-people-group"></i> Bimbel
+      </div>
       <div class="sidebar-nav-label">Data & Ekspor</div>
       <div class="nav-item" data-view="spreadsheet" id="nav-spreadsheet">
         <i class="fa-solid fa-table"></i> Spreadsheet Editor
@@ -214,9 +220,11 @@ function renderAdminView(view, showToast) {
         if (state.activeView === 'dashboard') renderAdminDashboard(main, showToast)
       })
       break
-    case 'mentor':      renderMentorManage(main, showToast);     break
-    case 'kelas':       renderKelasManage(main, showToast);      break
-    case 'peserta':     renderPesertaManage(main, showToast);    break
+    case 'mentor':      renderMentorManage(main, showToast);            break
+    case 'kelas':       renderKelasManage(main, showToast);             break
+    case 'peserta':     renderPesertaManage(main, showToast);           break
+    case 'privat':      renderPesertaManage(main, showToast, 'privat'); break
+    case 'bimbel':      renderPesertaManage(main, showToast, 'bimbel'); break
     case 'spreadsheet': renderSpreadsheet(main, showToast);      break
     case 'export':      renderExport(main, showToast);           break
     case 'activity':    renderActivity(main, showToast);         break
@@ -748,25 +756,43 @@ async function renderKelasManage(main, showToast) {
 }
 
 // ── PESERTA DIDIK MANAJEMEN ──────────────────────────────────
-async function renderPesertaManage(main, showToast) {
+async function renderPesertaManage(main, showToast, jenisFilter = null) {
+  const titleMap = {
+    privat: 'Peserta <span>Privat</span>',
+    bimbel: 'Peserta <span>Bimbel</span>',
+  }
+  const labelMap = {
+    privat: 'peserta privat',
+    bimbel: 'peserta bimbel',
+  }
+  const btnMap = {
+    privat: 'Tambah Peserta Privat',
+    bimbel: 'Tambah Peserta Bimbel',
+  }
+  const pageTitle = titleMap[jenisFilter] || 'Peserta <span>Didik</span>'
+  const labelText = labelMap[jenisFilter] || 'peserta didik'
+  const btnText = btnMap[jenisFilter] || 'Tambah Peserta Didik'
+
   main.innerHTML = `<div class="page-header">
-    <div><div class="page-title">Peserta <span>Didik</span></div></div>
+    <div><div class="page-title">${pageTitle}</div></div>
     <div style="display:flex;gap:10px;">
       <div class="search-wrapper">
         <i class="fa-solid fa-magnifying-glass search-icon" style="color:#81511D;"></i>
-        <input type="text" id="peserta-search" placeholder="Cari nama peserta didik…"
+        <input type="text" id="peserta-search" placeholder="Cari nama ${labelText}…"
           class="form-control search-input" style="min-width:240px;background:#ffffff!important;border:1.5px solid var(--cream-300)!important;color:#2b1406!important;font-weight:600!important;" />
       </div>
-      <button class="btn btn-primary" id="btn-tambah-peserta"><i class="fa-solid fa-plus"></i> Tambah Peserta Didik</button>
+      <button class="btn btn-primary" id="btn-tambah-peserta"><i class="fa-solid fa-plus"></i> ${btnText}</button>
     </div>
   </div>
   <div id="peserta-wrapper"><div style="text-align:center;padding:40px;"><div class="spinner" style="margin:0 auto;"></div></div></div>`
 
-  const [peserta, mentors, kelasList] = await Promise.all([
-    adminService.getPesertaDidik({status:'aktif'}),
+  const [rawPeserta, mentors, kelasList] = await Promise.all([
+    adminService.getPesertaDidik({ status: 'aktif', ...(jenisFilter ? { jenis: jenisFilter } : {}) }),
     adminService.getMentors({status:'aktif'}),
     adminService.getKelas({status:'aktif'}),
   ]).catch(e => { showToast('Gagal memuat data.','error'); return [[],[],[]] })
+
+  const peserta = jenisFilter ? rawPeserta.filter(p => p.jenis === jenisFilter) : rawPeserta
 
   function renderPesertaTable(list) {
     document.getElementById('peserta-wrapper').innerHTML = `
@@ -776,7 +802,7 @@ async function renderPesertaManage(main, showToast) {
           <th>Nama Lengkap</th><th>Jenis</th><th>Mentor</th><th>Status</th><th>Aksi</th>
         </tr></thead>
         <tbody>
-          ${list.length===0?`<tr><td colspan="5" style="text-align:center;padding:28px;color:#81511D;">Tidak ada peserta didik ditemukan.</td></tr>`:
+          ${list.length===0?`<tr><td colspan="5" style="text-align:center;padding:28px;color:#81511D;">Tidak ada ${labelText} ditemukan.</td></tr>`:
             list.map(p=>`<tr>
               <td><div style="font-weight:600;">${escapeHtml(p.nama_lengkap)}</div><div style="font-size:11px;color:#81511D;">${escapeHtml(p.nama_wali||'')}</div></td>
               <td>${jenisChip(p.jenis)}</td>
@@ -811,7 +837,7 @@ async function renderPesertaManage(main, showToast) {
     async () => {
       await adminService.updatePeserta(id, collectPesertaForm())
       showToast('Peserta didik diperbarui!', 'success')
-      closeModal(); renderPesertaManage(main, showToast)
+      closeModal(); renderPesertaManage(main, showToast, jenisFilter)
     })
     handleJenisChange()
   }
@@ -819,14 +845,14 @@ async function renderPesertaManage(main, showToast) {
     if (!confirm('Nonaktifkan peserta didik ini?')) return
     await adminService.updatePeserta(id, {status:'nonaktif'})
     showToast('Peserta didik dinonaktifkan.','info')
-    renderPesertaManage(main, showToast)
+    renderPesertaManage(main, showToast, jenisFilter)
   }
   window.hapusPeserta = async (id, nama) => {
     if (!confirm(`Hapus "${nama}" secara permanen dari database?\n\nSemua riwayat nilai, kemajuan hafalan, dan absensi peserta didik ini juga akan ikut terhapus. Tindakan ini tidak dapat dibatalkan!`)) return
     try {
       await adminService.deletePeserta(id)
       showToast(`Peserta didik "${nama}" berhasil dihapus dari database!`, 'success')
-      renderPesertaManage(main, showToast)
+      renderPesertaManage(main, showToast, jenisFilter)
     } catch(e) {
       showToast('Gagal menghapus: ' + e.message, 'error')
     }
@@ -1129,14 +1155,15 @@ async function renderPesertaManage(main, showToast) {
   }
 
   document.getElementById('btn-tambah-peserta').addEventListener('click', () => {
-    showModal('Tambah Peserta Didik Baru', buildPesertaForm(null, mentors, kelasList),
+    const defaultPeserta = jenisFilter ? { jenis: jenisFilter } : null
+    showModal(btnText + ' Baru', buildPesertaForm(defaultPeserta, mentors, kelasList),
     async () => {
       const data = collectPesertaForm()
       if (!data.nama_lengkap) { showToast('Isi nama peserta didik.','info'); return }
       try {
         await adminService.createPeserta(data)
         showToast('Peserta didik berhasil didaftarkan!', 'success')
-        closeModal(); renderPesertaManage(main, showToast)
+        closeModal(); renderPesertaManage(main, showToast, jenisFilter)
       } catch(e) { showToast('Gagal: '+e.message,'error') }
     })
     handleJenisChange()
