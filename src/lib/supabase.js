@@ -201,6 +201,35 @@ export const authService = {
   },
 }
 
+export const REKENING_QIA = {
+  bank: 'Bank BSI',
+  atasNama: 'Quran Insight Academy',
+  noRekening: '7308709331',
+}
+
+export const PAKET_PRIVAT_LIST = [
+  { kode: 'regular_8_1',  kategori: 'Regular',  durasi: '60 menit', pertemuan: 8,  jumlahPeserta: 1, harga: 489000,  label: 'Regular (60 mnt) • 8x • 1 Peserta — Rp489.000' },
+  { kode: 'regular_8_2',  kategori: 'Regular',  durasi: '60 menit', pertemuan: 8,  jumlahPeserta: 2, harga: 789000,  label: 'Regular (60 mnt) • 8x • 2 Peserta — Rp789.000' },
+  { kode: 'regular_12_1', kategori: 'Regular',  durasi: '60 menit', pertemuan: 12, jumlahPeserta: 1, harga: 699000,  label: 'Regular (60 mnt) • 12x • 1 Peserta — Rp699.000' },
+  { kode: 'regular_12_2', kategori: 'Regular',  durasi: '60 menit', pertemuan: 12, jumlahPeserta: 2, harga: 1129000, label: 'Regular (60 mnt) • 12x • 2 Peserta — Rp1.129.000' },
+  { kode: 'plus_4_1',     kategori: 'Plus',     durasi: '75 menit', pertemuan: 4,  jumlahPeserta: 1, harga: 319000,  label: 'Plus (75 mnt) • 4x • 1 Peserta — Rp319.000' },
+  { kode: 'plus_4_2',     kategori: 'Plus',     durasi: '75 menit', pertemuan: 4,  jumlahPeserta: 2, harga: 499000,  label: 'Plus (75 mnt) • 4x • 2 Peserta — Rp499.000' },
+  { kode: 'plus_8_1',     kategori: 'Plus',     durasi: '75 menit', pertemuan: 8,  jumlahPeserta: 1, harga: 579000,  label: 'Plus (75 mnt) • 8x • 1 Peserta — Rp579.000' },
+  { kode: 'plus_8_2',     kategori: 'Plus',     durasi: '75 menit', pertemuan: 8,  jumlahPeserta: 2, harga: 939000,  label: 'Plus (75 mnt) • 8x • 2 Peserta — Rp939.000' },
+  { kode: 'plus_12_1',    kategori: 'Plus',     durasi: '75 menit', pertemuan: 12, jumlahPeserta: 1, harga: 819000,  label: 'Plus (75 mnt) • 12x • 1 Peserta — Rp819.000' },
+  { kode: 'plus_12_2',    kategori: 'Plus',     durasi: '75 menit', pertemuan: 12, jumlahPeserta: 2, harga: 1319000, label: 'Plus (75 mnt) • 12x • 2 Peserta — Rp1.319.000' },
+  { kode: 'intensif_4_1', kategori: 'Intensif', durasi: '90 menit', pertemuan: 4,  jumlahPeserta: 1, harga: 349000,  label: 'Intensif (90 mnt) • 4x • 1 Peserta — Rp349.000' },
+  { kode: 'intensif_4_2', kategori: 'Intensif', durasi: '90 menit', pertemuan: 4,  jumlahPeserta: 2, harga: 569000,  label: 'Intensif (90 mnt) • 4x • 2 Peserta — Rp569.000' },
+  { kode: 'intensif_8_1', kategori: 'Intensif', durasi: '90 menit', pertemuan: 8,  jumlahPeserta: 1, harga: 669000,  label: 'Intensif (90 mnt) • 8x • 1 Peserta — Rp669.000' },
+  { kode: 'intensif_8_2', kategori: 'Intensif', durasi: '90 menit', pertemuan: 8,  jumlahPeserta: 2, harga: 1079000, label: 'Intensif (90 mnt) • 8x • 2 Peserta — Rp1.079.000' },
+  { kode: 'intensif_12_1',kategori: 'Intensif', durasi: '90 menit', pertemuan: 12, jumlahPeserta: 1, harga: 939000,  label: 'Intensif (90 mnt) • 12x • 1 Peserta — Rp939.000' },
+  { kode: 'intensif_12_2',kategori: 'Intensif', durasi: '90 menit', pertemuan: 12, jumlahPeserta: 2, harga: 1519000, label: 'Intensif (90 mnt) • 12x • 2 Peserta — Rp1.519.000' },
+]
+
+export function getPaketPrivat(kode) {
+  return PAKET_PRIVAT_LIST.find(p => p.kode === kode) || null
+}
+
 // ────────────────────────────────────────────────────────────
 // ADMIN SERVICES
 // ────────────────────────────────────────────────────────────
@@ -492,6 +521,192 @@ export const adminService = {
         await supabase.from('activity_logs').insert({ id_user: user?.id, action, entity_type, entity_id: String(entity_id), detail })
       } catch(e) {}
     }
+  },
+
+  async getPembayaranDashboard() {
+    const pesertaPrivat = (await this.getPesertaDidik({ status: 'aktif', jenis: 'privat' }))
+      .filter(p => p.jenis === 'privat')
+
+    let pembayaranList = []
+    let kehadiranList = []
+
+    if (isConfigured && supabase) {
+      const [payRes, hadRes] = await Promise.all([
+        supabase.from('pembayaran').select('*').order('created_at', { ascending: false }),
+        pesertaPrivat.length > 0
+          ? supabase.from('kehadiran')
+              .select('id, id_peserta, tanggal, status_hadir')
+              .in('id_peserta', pesertaPrivat.map(p => p.id))
+              .eq('status_hadir', 'hadir')
+          : Promise.resolve({ data: [] }),
+      ])
+      if (payRes.error) throw new Error('Gagal memuat data pembayaran: ' + payRes.error.message)
+      pembayaranList = payRes.data || []
+      kehadiranList = hadRes.data || []
+    } else {
+      pembayaranList = getLocalStore('pembayaran', [])
+      kehadiranList = getLocalStore('kehadiran', DEMO_KEHADIRAN).filter(k => k.status_hadir === 'hadir')
+    }
+
+    const items = pesertaPrivat.map(p => {
+      const paket = getPaketPrivat(p.paket_privat)
+      const siklusMulai = p.siklus_mulai || ''
+      const hadirSiklus = kehadiranList.filter(k =>
+        k.id_peserta === p.id && (!siklusMulai || String(k.tanggal) >= siklusMulai)
+      ).length
+
+      const riwayat = pembayaranList.filter(pay => pay.id_peserta === p.id)
+      const unpaidInvoice = riwayat.find(pay => pay.status === 'belum_lunas') || null
+      const lastPaid = riwayat.find(pay => pay.status === 'lunas') || null
+
+      let billingStatus = 'berjalan'
+      if (!paket) {
+        billingStatus = 'tanpa_paket'
+      } else if (unpaidInvoice) {
+        billingStatus = 'belum_lunas'
+      } else if (hadirSiklus >= paket.pertemuan) {
+        billingStatus = 'jatuh_tempo'
+      } else if (p.bayar_di_awal && lastPaid) {
+        const paidDate = (lastPaid.tanggal_bayar || lastPaid.created_at || '').slice(0, 10)
+        if (!siklusMulai || paidDate >= siklusMulai) {
+          billingStatus = 'lunas_awal'
+        }
+      }
+
+      return {
+        ...p,
+        paket,
+        hadir_siklus: hadirSiklus,
+        kuota_pertemuan: paket ? paket.pertemuan : 0,
+        riwayat_pembayaran: riwayat,
+        unpaid_invoice: unpaidInvoice,
+        last_paid: lastPaid,
+        billing_status: billingStatus,
+        needs_warning: billingStatus === 'jatuh_tempo' || billingStatus === 'belum_lunas',
+      }
+    })
+
+    return { items, pembayaranList }
+  },
+
+  async createInvoicePembayaran(pesertaItem, tipePembayaran = 'siklus', catatan = '') {
+    const paket = getPaketPrivat(pesertaItem.paket_privat)
+    if (!paket) throw new Error('Peserta belum memiliki paket privat.')
+
+    const now = new Date()
+    const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
+    const rand = Math.floor(1000 + Math.random() * 9000)
+    const nomorInvoice = `INV-QIA-${ym}-${pesertaItem.id}-${rand}`
+    const periodeBulan = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+
+    const record = {
+      id_peserta: pesertaItem.id,
+      nomor_invoice: nomorInvoice,
+      paket_kode: paket.kode,
+      paket_nama: `${paket.kategori} (${paket.durasi}) ${paket.pertemuan}x - ${paket.jumlahPeserta} Peserta`,
+      kuota_pertemuan: paket.pertemuan,
+      jumlah_peserta: paket.jumlahPeserta,
+      nominal: paket.harga,
+      tipe_pembayaran: tipePembayaran,
+      status: 'belum_lunas',
+      periode_bulan: periodeBulan,
+      pertemuan_terpakai: pesertaItem.hadir_siklus || 0,
+      tanggal_jatuh_tempo: now.toISOString().slice(0, 10),
+      catatan: catatan || null,
+    }
+
+    if (isConfigured && supabase) {
+      const { data, error } = await supabase.from('pembayaran').insert(record).select().single()
+      if (error) throw new Error('Gagal membuat invoice: ' + error.message)
+      return data
+    }
+    const list = getLocalStore('pembayaran', [])
+    const newRow = { ...record, id: Date.now(), created_at: now.toISOString() }
+    setLocalStore('pembayaran', [newRow, ...list])
+    return newRow
+  },
+
+  async catatPembayaranLunas({ idPembayaran = null, pesertaItem, tipePembayaran = 'siklus', catatan = '' }) {
+    const paket = getPaketPrivat(pesertaItem.paket_privat)
+    if (!paket) throw new Error('Peserta belum memiliki paket privat.')
+
+    const now = new Date()
+    const todayStr = now.toISOString().slice(0, 10)
+    let resultRow = null
+
+    if (isConfigured && supabase) {
+      if (idPembayaran) {
+        const { data, error } = await supabase
+          .from('pembayaran')
+          .update({
+            status: 'lunas',
+            tanggal_bayar: now.toISOString(),
+            catatan: catatan || undefined,
+            updated_at: now.toISOString(),
+          })
+          .eq('id', idPembayaran)
+          .select()
+          .single()
+        if (error) throw new Error('Gagal melunasi invoice: ' + error.message)
+        resultRow = data
+      } else {
+        const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
+        const rand = Math.floor(1000 + Math.random() * 9000)
+        const record = {
+          id_peserta: pesertaItem.id,
+          nomor_invoice: `INV-QIA-${ym}-${pesertaItem.id}-${rand}`,
+          paket_kode: paket.kode,
+          paket_nama: `${paket.kategori} (${paket.durasi}) ${paket.pertemuan}x - ${paket.jumlahPeserta} Peserta`,
+          kuota_pertemuan: paket.pertemuan,
+          jumlah_peserta: paket.jumlahPeserta,
+          nominal: paket.harga,
+          tipe_pembayaran: tipePembayaran,
+          status: 'lunas',
+          periode_bulan: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+          pertemuan_terpakai: tipePembayaran === 'awal' ? 0 : (pesertaItem.hadir_siklus || 0),
+          tanggal_bayar: now.toISOString(),
+          catatan: catatan || null,
+        }
+        const { data, error } = await supabase.from('pembayaran').insert(record).select().single()
+        if (error) throw new Error('Gagal mencatat pembayaran: ' + error.message)
+        resultRow = data
+      }
+
+      // Reset siklus_mulai ke hari ini agar penghitungan pertemuan siklus baru dimulai dari 0
+      await supabase
+        .from('peserta_didik')
+        .update({
+          siklus_mulai: todayStr,
+          bayar_di_awal: tipePembayaran === 'awal' ? true : pesertaItem.bayar_di_awal,
+        })
+        .eq('id', pesertaItem.id)
+
+      return resultRow
+    }
+
+    const list = getLocalStore('pembayaran', [])
+    if (idPembayaran) {
+      const updated = list.map(p => p.id === idPembayaran ? { ...p, status: 'lunas', tanggal_bayar: now.toISOString() } : p)
+      setLocalStore('pembayaran', updated)
+      resultRow = updated.find(p => p.id === idPembayaran)
+    } else {
+      resultRow = {
+        id: Date.now(),
+        id_peserta: pesertaItem.id,
+        nomor_invoice: `INV-QIA-${Date.now()}`,
+        paket_kode: paket.kode,
+        paket_nama: `${paket.kategori} (${paket.durasi}) ${paket.pertemuan}x - ${paket.jumlahPeserta} Peserta`,
+        kuota_pertemuan: paket.pertemuan,
+        jumlah_peserta: paket.jumlahPeserta,
+        nominal: paket.harga,
+        tipe_pembayaran: tipePembayaran,
+        status: 'lunas',
+        tanggal_bayar: now.toISOString(),
+        created_at: now.toISOString(),
+      }
+      setLocalStore('pembayaran', [resultRow, ...list])
+    }
+    return resultRow
   },
 }
 

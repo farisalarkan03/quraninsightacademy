@@ -5,7 +5,7 @@
 
 import '@/styles/main.css'
 import '@/styles/spreadsheet.css'
-import { authService, adminService } from '@/lib/supabase.js'
+import { authService, adminService, PAKET_PRIVAT_LIST, getPaketPrivat, REKENING_QIA } from '@/lib/supabase.js'
 import { exportToCSV, exportToExcel, exportToJSON, exportAllToExcel } from '@/lib/export-utils.js'
 
 // ── State ───────────────────────────────────────────────────
@@ -140,6 +140,9 @@ function buildAdminShell() {
       <div class="nav-item" data-view="bimbel" id="nav-bimbel">
         <i class="fa-solid fa-people-group"></i> Peserta Bimbel
       </div>
+      <div class="nav-item" data-view="pembayaran" id="nav-pembayaran">
+        <i class="fa-solid fa-money-bill-wave"></i> Pembayaran
+      </div>
       <div class="sidebar-nav-label">Data & Ekspor</div>
       <div class="nav-item" data-view="spreadsheet" id="nav-spreadsheet">
         <i class="fa-solid fa-table"></i> Spreadsheet Editor
@@ -221,6 +224,7 @@ function renderAdminView(view, showToast) {
     case 'kelas':       renderKelasManage(main, showToast);             break
     case 'privat':      renderPesertaManage(main, showToast, 'privat'); break
     case 'bimbel':      renderPesertaManage(main, showToast, 'bimbel'); break
+    case 'pembayaran':  renderPembayaranManage(main, showToast);          break
     case 'spreadsheet': renderSpreadsheet(main, showToast);      break
     case 'export':      renderExport(main, showToast);           break
     case 'activity':    renderActivity(main, showToast);         break
@@ -791,20 +795,28 @@ async function renderPesertaManage(main, showToast, jenisFilter = null) {
   const peserta = jenisFilter ? rawPeserta.filter(p => p.jenis === jenisFilter) : rawPeserta
 
   function renderPesertaTable(list) {
+    const isPrivatView = jenisFilter === 'privat'
     document.getElementById('peserta-wrapper').innerHTML = `
     <div class="table-wrapper">
       <table class="data-table">
         <thead><tr>
-          <th>Nama Lengkap</th><th>Jenis</th><th>Mentor</th><th>Status</th><th>Aksi</th>
+          <th>Nama Lengkap</th><th>${isPrivatView ? 'Paket Privat' : 'Jenis'}</th><th>Mentor</th><th>Status</th><th>Aksi</th>
         </tr></thead>
         <tbody>
           ${list.length===0?`<tr><td colspan="5" style="text-align:center;padding:28px;color:#81511D;">Tidak ada ${labelText} ditemukan.</td></tr>`:
-            list.map(p=>`<tr>
+            list.map(p => {
+              const paket = getPaketPrivat(p.paket_privat)
+              const paketCol = isPrivatView
+                ? (paket
+                    ? `<span class="badge badge-gold" title="${escapeHtml(paket.label)}">${escapeHtml(paket.kategori)} ${paket.pertemuan}x (${paket.jumlahPeserta}P)</span>${p.bayar_di_awal ? ' <span class="badge badge-emerald" style="font-size:10px;">Bayar Awal</span>' : ''}`
+                    : `<span class="badge badge-gray">Belum pilih paket</span>`)
+                : jenisChip(p.jenis)
+              return `<tr style="cursor:pointer;" onclick="editPeserta(${p.id})" title="Klik untuk lihat & edit data peserta">
               <td><div style="font-weight:600;">${escapeHtml(p.nama_lengkap)}</div><div style="font-size:11px;color:#81511D;">${escapeHtml(p.nama_wali||'')}</div></td>
-              <td>${jenisChip(p.jenis)}</td>
+              <td>${paketCol}</td>
               <td><span style="font-size:13px;">${escapeHtml(p.mentor?.nama||'-')}</span></td>
               <td>${statusChip(p.status)}</td>
-              <td>
+              <td onclick="event.stopPropagation()">
                 <div style="display:flex;gap:6px;">
                   <button class="btn btn-ghost btn-sm" title="Lihat Laporan" onclick="lihatLaporanPeserta(${p.id},'${escapeJsAttr(p.nama_lengkap)}')" style="color:#0ea5e9;"><i class="fa-solid fa-chart-line"></i></button>
                   <button class="btn btn-ghost btn-sm" title="Edit Peserta" onclick="editPeserta(${p.id})"><i class="fa-solid fa-pen"></i></button>
@@ -812,7 +824,8 @@ async function renderPesertaManage(main, showToast, jenisFilter = null) {
                   <button class="btn btn-danger btn-sm" title="Hapus Permanen" onclick="hapusPeserta(${p.id}, '${escapeJsAttr(p.nama_lengkap)}')"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
               </td>
-            </tr>`).join('')}
+            </tr>`
+            }).join('')}
         </tbody>
       </table>
     </div>`
@@ -1176,7 +1189,7 @@ function buildPesertaForm(p, mentors, kelasList) {
         <option value="L" ${p?.jenis_kelamin==='L'?'selected':''}>Laki-laki</option>
         <option value="P" ${p?.jenis_kelamin==='P'?'selected':''}>Perempuan</option>
       </select></div>
-    <div class="form-group" style="grid-column:1/-1"><label class="form-label">Jenis Program</label>
+    <div class="form-group"><label class="form-label">Jenis Program</label>
       <select class="form-control" id="pf-jenis" onchange="handleJenisChange()">
         <option value="bimbel" ${p?.jenis==='bimbel'?'selected':''}>Bimbel Kelompok</option>
         <option value="privat" ${p?.jenis==='privat'?'selected':''}>Privat</option>
@@ -1186,23 +1199,43 @@ function buildPesertaForm(p, mentors, kelasList) {
         <option value="">-- Pilih Kelas --</option>
         ${kelasList.map(k=>`<option value="${k.id}" data-mentor="${k.id_mentor||k.mentor?.id||''}" ${p?.id_kelas===k.id?'selected':''}>${escapeHtml(k.nama_kelas)}${k.mentor?.nama ? ' (Mentor: ' + escapeHtml(k.mentor.nama) + ')' : ''}</option>`).join('')}
       </select></div>
+    <div class="form-group" id="pf-paket-group" style="grid-column:1/-1;display:none;">
+      <label class="form-label">Paket Privat (Harga per Bulan)</label>
+      <select class="form-control" id="pf-paket">
+        <option value="">-- Pilih Paket Privat --</option>
+        ${PAKET_PRIVAT_LIST.map(pk => `<option value="${pk.kode}" ${p?.paket_privat===pk.kode?'selected':''}>${escapeHtml(pk.label)}</option>`).join('')}
+      </select>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;cursor:pointer;color:#4a2508;">
+        <input type="checkbox" id="pf-bayar-awal" ${p?.bayar_di_awal?'checked':''} style="width:16px;height:16px;accent-color:#d97706;" />
+        <span><strong>Pembayaran di Awal</strong> (dibayar di muka sebelum pertemuan dimulai)</span>
+      </label>
+    </div>
     <div class="form-group"><label class="form-label">Assign Mentor</label>
       <select class="form-control" id="pf-mentor">
         <option value="">-- Pilih Mentor --</option>
         ${mentors.map(m=>`<option value="${m.id}" ${p?.id_mentor===m.id?'selected':''}>${escapeHtml(m.nama)} (${escapeHtml(m.jenis_mentor)})</option>`).join('')}
       </select></div>
+    <div class="form-group"><label class="form-label">Nama Wali</label>
+      <input type="text" class="form-control" id="pf-wali" value="${escapeHtml(p?.nama_wali||'')}" placeholder="Nama orang tua / wali" /></div>
+    <div class="form-group" style="grid-column:1/-1"><label class="form-label">No. WhatsApp Wali</label>
+      <input type="text" class="form-control" id="pf-nowa" value="${escapeHtml(p?.no_wa_wali||'')}" placeholder="08xxxxxxxxxx" /></div>
     <div class="form-group" style="grid-column:1/-1"><label class="form-label">Catatan Umum</label>
       <textarea class="form-control" id="pf-catatan" rows="2">${escapeHtml(p?.catatan_umum||'')}</textarea></div>
   </div>`
 }
 
 function collectPesertaForm() {
+  const jenis = document.getElementById('pf-jenis')?.value
   return {
     nama_lengkap: document.getElementById('pf-nama')?.value?.trim(),
     jenis_kelamin:document.getElementById('pf-jk')?.value,
-    jenis:        document.getElementById('pf-jenis')?.value,
-    id_kelas:     parseInt(document.getElementById('pf-kelas')?.value)||null,
+    jenis,
+    id_kelas:     jenis === 'bimbel' ? (parseInt(document.getElementById('pf-kelas')?.value)||null) : null,
+    paket_privat: jenis === 'privat' ? (document.getElementById('pf-paket')?.value||null) : null,
+    bayar_di_awal:jenis === 'privat' ? Boolean(document.getElementById('pf-bayar-awal')?.checked) : false,
     id_mentor:    document.getElementById('pf-mentor')?.value||null,
+    nama_wali:    document.getElementById('pf-wali')?.value?.trim()||null,
+    no_wa_wali:   document.getElementById('pf-nowa')?.value?.trim()||null,
     catatan_umum: document.getElementById('pf-catatan')?.value,
   }
 }
@@ -1221,10 +1254,534 @@ window.handleKelasChange = () => {
 window.handleJenisChange = () => {
   const jenis = document.getElementById('pf-jenis')?.value
   const grp   = document.getElementById('pf-kelas-group')
+  const pkt   = document.getElementById('pf-paket-group')
   if (grp) grp.style.display = jenis==='bimbel' ? '' : 'none'
+  if (pkt) pkt.style.display = jenis==='privat' ? '' : 'none'
   if (jenis === 'bimbel') {
     window.handleKelasChange()
   }
+}
+
+// ── PEMBAYARAN PRIVAT MANAJEMEN (KHUSUS ADMIN) ──────────────
+function formatRupiah(nominal) {
+  const n = Number(nominal) || 0
+  return 'Rp' + n.toLocaleString('id-ID')
+}
+
+function billingBadge(item) {
+  switch (item.billing_status) {
+    case 'tanpa_paket':
+      return `<span class="badge badge-gray"><i class="fa-solid fa-circle-question"></i> Belum Pilih Paket</span>`
+    case 'belum_lunas':
+      return `<span class="badge badge-red"><i class="fa-solid fa-file-invoice-dollar"></i> Invoice Belum Lunas</span>`
+    case 'jatuh_tempo':
+      return `<span class="badge badge-red"><i class="fa-solid fa-triangle-exclamation"></i> Peringatan Bayar (${item.hadir_siklus}/${item.kuota_pertemuan}x)</span>`
+    case 'lunas_awal':
+      return `<span class="badge badge-emerald"><i class="fa-solid fa-circle-check"></i> Lunas (Bayar Awal)</span>`
+    default:
+      return `<span class="badge badge-blue"><i class="fa-solid fa-hourglass-half"></i> Berjalan (${item.hadir_siklus}/${item.kuota_pertemuan}x)</span>`
+  }
+}
+
+async function renderPembayaranManage(main, showToast) {
+  main.innerHTML = `<div class="page-header">
+    <div>
+      <div class="page-title">Manajemen <span>Pembayaran</span></div>
+      <div class="page-breadcrumb">Pendataan pembayaran program Privat, peringatan kuota pertemuan &amp; Invoice (Khusus Admin)</div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <select id="pay-filter-status" class="form-control" style="min-width:190px;background:#ffffff!important;border:1.5px solid var(--cream-300)!important;color:#2b1406!important;font-weight:600!important;">
+        <option value="semua">Semua Peserta Privat</option>
+        <option value="peringatan">Perlu Ditagih / Peringatan</option>
+        <option value="lunas_awal">Lunas (Bayar Awal)</option>
+        <option value="berjalan">Berjalan</option>
+        <option value="tanpa_paket">Belum Pilih Paket</option>
+      </select>
+      <div class="search-wrapper">
+        <i class="fa-solid fa-magnifying-glass search-icon" style="color:#81511D;"></i>
+        <input type="text" id="pay-search" placeholder="Cari nama peserta privat…"
+          class="form-control search-input" style="min-width:220px;background:#ffffff!important;border:1.5px solid var(--cream-300)!important;color:#2b1406!important;font-weight:600!important;" />
+      </div>
+    </div>
+  </div>
+  <div id="pembayaran-content"><div style="text-align:center;padding:40px;"><div class="spinner" style="margin:0 auto;"></div></div></div>`
+
+  let dashboardData
+  try {
+    dashboardData = await adminService.getPembayaranDashboard()
+  } catch (e) {
+    document.getElementById('pembayaran-content').innerHTML = `
+      <div class="card" style="padding:24px;border:1px solid rgba(220,38,38,0.4);">
+        <div style="color:#f87171;font-weight:700;margin-bottom:6px;"><i class="fa-solid fa-triangle-exclamation"></i> Gagal memuat data pembayaran</div>
+        <div style="font-size:13px;color:var(--text-card-muted);">${escapeHtml(e.message)}</div>
+      </div>`
+    return
+  }
+
+  const { items, pembayaranList } = dashboardData
+  const warningItems = items.filter(i => i.needs_warning)
+  const totalLunas = pembayaranList.filter(p => p.status === 'lunas').reduce((s, p) => s + (Number(p.nominal) || 0), 0)
+  const totalUnpaidInvoices = pembayaranList.filter(p => p.status === 'belum_lunas').reduce((s, p) => s + (Number(p.nominal) || 0), 0)
+  const totalJatuhTempoNominal = items
+    .filter(i => i.billing_status === 'jatuh_tempo' && !i.unpaid_invoice && i.paket)
+    .reduce((s, i) => s + i.paket.harga, 0)
+  const totalTagihan = totalUnpaidInvoices + totalJatuhTempoNominal
+  const countBayarAwal = items.filter(i => i.bayar_di_awal).length
+
+  const contentEl = document.getElementById('pembayaran-content')
+  contentEl.innerHTML = `
+  ${warningItems.length > 0 ? `
+  <div style="background:linear-gradient(135deg,rgba(220,38,38,0.16),rgba(245,158,11,0.14));border:1.5px solid rgba(239,68,68,0.45);border-radius:14px;padding:16px 20px;margin-bottom:20px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+      <div style="font-weight:800;color:#fca5a5;font-size:15px;">
+        <i class="fa-solid fa-bell" style="margin-right:8px;color:#fbbf24;"></i>
+        Peringatan Pembayaran (${warningItems.length} Peserta Privat)
+      </div>
+      <span style="font-size:12px;color:#fde68a;">Klik nama peserta untuk buat invoice &amp; kirim PDF</span>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+      ${warningItems.map(w => `
+        <button class="btn btn-sm" onclick="openPembayaranPeserta(${w.id})"
+          style="background:rgba(34,17,4,0.7);border:1px solid rgba(251,191,36,0.45);color:#fef3c7;border-radius:10px;padding:6px 12px;cursor:pointer;font-size:12px;">
+          <strong>${escapeHtml(w.nama_lengkap)}</strong> — ${w.paket ? `${escapeHtml(w.paket.kategori)} ${w.hadir_siklus}/${w.kuota_pertemuan}x (${formatRupiah(w.paket.harga)})` : 'Belum pilih paket'}
+        </button>`).join('')}
+    </div>
+  </div>` : ''}
+
+  <div class="stats-grid" style="margin-bottom:22px;">
+    <div class="stat-card gold">
+      <div class="stat-icon"><i class="fa-solid fa-wallet"></i></div>
+      <div class="stat-value" style="font-size:22px;">${formatRupiah(totalLunas)}</div>
+      <div class="stat-label">Total Pemasukan Lunas</div>
+    </div>
+    <div class="stat-card red">
+      <div class="stat-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div>
+      <div class="stat-value" style="font-size:22px;">${formatRupiah(totalTagihan)}</div>
+      <div class="stat-label">Potensi / Tagihan Belum Lunas</div>
+    </div>
+    <div class="stat-card orange">
+      <div class="stat-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+      <div class="stat-value">${warningItems.length}</div>
+      <div class="stat-label">Peserta Perlu Ditagih</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-icon"><i class="fa-solid fa-hand-holding-dollar"></i></div>
+      <div class="stat-value">${countBayarAwal}</div>
+      <div class="stat-label">Skema Bayar di Awal</div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:20px;margin-bottom:22px;">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-chart-column"></i> Grafik Pembayaran Bulanan</div>
+      </div>
+      <div style="height:240px;display:flex;align-items:center;justify-content:center;">
+        <canvas id="pembayaran-chart-bulanan"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-chart-pie"></i> Distribusi Paket Privat</div>
+      </div>
+      <div style="height:240px;display:flex;align-items:center;justify-content:center;">
+        <canvas id="pembayaran-chart-paket"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div id="pembayaran-table-wrapper"></div>`
+
+  function renderPembayaranTable() {
+    const filterVal = document.getElementById('pay-filter-status')?.value || 'semua'
+    const q = (document.getElementById('pay-search')?.value || '').toLowerCase()
+
+    const filtered = items.filter(item => {
+      if (q && !item.nama_lengkap.toLowerCase().includes(q)) return false
+      if (filterVal === 'peringatan') return item.needs_warning
+      if (filterVal === 'semua') return true
+      return item.billing_status === filterVal
+    })
+
+    document.getElementById('pembayaran-table-wrapper').innerHTML = `
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead><tr>
+          <th>Peserta Privat</th><th>Paket &amp; Harga</th><th>Kehadiran Siklus</th><th>Skema</th><th>Status Pembayaran</th><th>Aksi</th>
+        </tr></thead>
+        <tbody>
+          ${filtered.length === 0 ? `<tr><td colspan="6" style="text-align:center;padding:28px;color:#81511D;">Tidak ada data peserta privat yang cocok.</td></tr>` :
+            filtered.map(item => {
+              const pct = item.kuota_pertemuan > 0 ? Math.min(100, Math.round((item.hadir_siklus / item.kuota_pertemuan) * 100)) : 0
+              const barColor = item.hadir_siklus >= item.kuota_pertemuan && item.kuota_pertemuan > 0 ? '#ef4444' : '#F0AF43'
+              return `<tr style="cursor:pointer;" onclick="openPembayaranPeserta(${item.id})" title="Klik untuk detail pembayaran &amp; buat invoice">
+                <td>
+                  <div style="font-weight:700;">${escapeHtml(item.nama_lengkap)}</div>
+                  <div style="font-size:11px;color:#81511D;">Mentor: ${escapeHtml(item.mentor?.nama || '-')} ${item.nama_wali ? '• Wali: ' + escapeHtml(item.nama_wali) : ''}</div>
+                </td>
+                <td>
+                  ${item.paket
+                    ? `<div style="font-weight:700;color:#fde68a;">${escapeHtml(item.paket.kategori)} (${escapeHtml(item.paket.durasi)}) • ${item.paket.pertemuan}x • ${item.paket.jumlahPeserta}P</div>
+                       <div style="font-size:12px;color:#10b981;font-weight:700;">${formatRupiah(item.paket.harga)}/bln</div>`
+                    : `<span style="font-size:12px;color:#9ca3af;">Belum diatur</span>`}
+                </td>
+                <td>
+                  ${item.kuota_pertemuan > 0 ? `
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span style="font-weight:700;font-size:13px;color:${item.hadir_siklus >= item.kuota_pertemuan ? '#f87171' : '#fdf0e2'};">${item.hadir_siklus} / ${item.kuota_pertemuan}x</span>
+                    </div>
+                    <div style="width:100px;height:6px;background:rgba(255,255,255,0.1);border-radius:99px;margin-top:4px;overflow:hidden;">
+                      <div style="width:${pct}%;height:100%;background:${barColor};border-radius:99px;"></div>
+                    </div>` : '-'}
+                </td>
+                <td>
+                  ${item.bayar_di_awal
+                    ? `<span class="badge badge-emerald">Bayar di Awal</span>`
+                    : `<span class="badge badge-gray">Per Siklus</span>`}
+                </td>
+                <td>${billingBadge(item)}</td>
+                <td onclick="event.stopPropagation()">
+                  <button class="btn btn-primary btn-sm" onclick="openPembayaranPeserta(${item.id})">
+                    <i class="fa-solid fa-file-invoice"></i> Detail / Invoice
+                  </button>
+                </td>
+              </tr>`
+            }).join('')}
+        </tbody>
+      </table>
+    </div>`
+  }
+
+  renderPembayaranTable()
+  document.getElementById('pay-filter-status').addEventListener('change', renderPembayaranTable)
+  document.getElementById('pay-search').addEventListener('input', renderPembayaranTable)
+
+  initPembayaranCharts(items, pembayaranList)
+
+  window.openPembayaranPeserta = (pesertaId) => {
+    const item = items.find(i => i.id === pesertaId)
+    if (!item) return
+    openPembayaranPesertaModal(item, showToast, () => renderPembayaranManage(main, showToast))
+  }
+}
+
+function initPembayaranCharts(items, pembayaranList) {
+  setTimeout(() => {
+    const barCanvas = document.getElementById('pembayaran-chart-bulanan')
+    if (barCanvas && typeof Chart !== 'undefined') {
+      const monthMap = {}
+      const now = new Date()
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+        monthMap[key] = { lunas: 0, belum: 0 }
+      }
+      pembayaranList.forEach(p => {
+        const key = p.periode_bulan || (p.created_at || '').slice(0, 7)
+        if (monthMap[key]) {
+          if (p.status === 'lunas') monthMap[key].lunas += Number(p.nominal) || 0
+          else monthMap[key].belum += Number(p.nominal) || 0
+        }
+      })
+      const labels = Object.keys(monthMap)
+      new Chart(barCanvas, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Lunas (Rp)', data: labels.map(k => monthMap[k].lunas), backgroundColor: '#10b981', borderRadius: 6 },
+            { label: 'Belum Lunas (Rp)', data: labels.map(k => monthMap[k].belum), backgroundColor: '#ef4444', borderRadius: 6 },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: '#e6c5a3' }, grid: { display: false } },
+            y: {
+              beginAtZero: true,
+              ticks: {
+                color: '#e6c5a3',
+                callback: v => 'Rp' + Number(v).toLocaleString('id-ID'),
+              },
+              grid: { color: 'rgba(240,175,67,0.1)' },
+            },
+          },
+          plugins: {
+            legend: { position: 'bottom', labels: { color: '#fdf0e2', boxWidth: 12 } },
+          },
+        },
+      })
+    }
+
+    const pieCanvas = document.getElementById('pembayaran-chart-paket')
+    if (pieCanvas && typeof Chart !== 'undefined') {
+      const counts = { Regular: 0, Plus: 0, Intensif: 0, 'Belum Pilih': 0 }
+      items.forEach(i => {
+        if (i.paket) counts[i.paket.kategori] = (counts[i.paket.kategori] || 0) + 1
+        else counts['Belum Pilih'] += 1
+      })
+      const keys = Object.keys(counts).filter(k => counts[k] > 0)
+      if (keys.length === 0) {
+        pieCanvas.parentElement.innerHTML = `<div style="color:var(--text-card-muted);font-size:13px;">Belum ada peserta privat</div>`
+      } else {
+        new Chart(pieCanvas, {
+          type: 'doughnut',
+          data: {
+            labels: keys,
+            datasets: [{
+              data: keys.map(k => counts[k]),
+              backgroundColor: ['#F0AF43', '#10b981', '#0ea5e9', '#6b7280'],
+              borderWidth: 0,
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '64%',
+            plugins: {
+              legend: { position: 'bottom', labels: { color: '#fdf0e2', boxWidth: 12, padding: 12 } },
+            },
+          },
+        })
+      }
+    }
+  }, 50)
+}
+
+function openPembayaranPesertaModal(item, showToast, onRefresh) {
+  const paket = item.paket
+  const hasUnpaid = Boolean(item.unpaid_invoice)
+  const canCreateInvoice = Boolean(paket) && !hasUnpaid
+
+  const bodyHTML = `
+  <div style="display:flex;flex-direction:column;gap:16px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:rgba(240,175,67,0.08);border:1px solid rgba(240,175,67,0.28);border-radius:12px;padding:14px;">
+      <div>
+        <div style="font-size:11px;color:#81511D;font-weight:700;text-transform:uppercase;">Nama Peserta</div>
+        <div style="font-size:15px;font-weight:800;color:#2b1406;">${escapeHtml(item.nama_lengkap)}</div>
+        <div style="font-size:12px;color:#6b4423;">Wali: ${escapeHtml(item.nama_wali || '-')} • WA: ${escapeHtml(item.no_wa_wali || '-')}</div>
+      </div>
+      <div>
+        <div style="font-size:11px;color:#81511D;font-weight:700;text-transform:uppercase;">Paket Privat</div>
+        ${paket
+          ? `<div style="font-size:14px;font-weight:800;color:#2b1406;">${escapeHtml(paket.kategori)} (${escapeHtml(paket.durasi)}) • ${paket.pertemuan}x • ${paket.jumlahPeserta} Peserta</div>
+             <div style="font-size:14px;font-weight:800;color:#059669;">${formatRupiah(paket.harga)} / bulan</div>`
+          : `<div style="font-size:13px;color:#dc2626;font-weight:700;">Belum memilih paket</div>`}
+      </div>
+      <div>
+        <div style="font-size:11px;color:#81511D;font-weight:700;text-transform:uppercase;">Kehadiran Siklus Ini</div>
+        <div style="font-size:15px;font-weight:800;color:${item.hadir_siklus >= item.kuota_pertemuan && item.kuota_pertemuan > 0 ? '#dc2626' : '#2b1406'};">
+          ${item.hadir_siklus} / ${item.kuota_pertemuan || '-'} Pertemuan
+        </div>
+      </div>
+      <div>
+        <div style="font-size:11px;color:#81511D;font-weight:700;text-transform:uppercase;">Status &amp; Skema</div>
+        <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;">
+          ${billingBadge(item)}
+          ${item.bayar_di_awal ? `<span class="badge badge-emerald">Bayar di Awal</span>` : `<span class="badge badge-gray">Per Siklus</span>`}
+        </div>
+      </div>
+    </div>
+
+    ${item.needs_warning ? `
+    <div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;padding:12px 14px;color:#991b1b;font-size:13px;">
+      <i class="fa-solid fa-triangle-exclamation" style="margin-right:6px;"></i>
+      ${hasUnpaid
+        ? `Terdapat invoice <strong>${escapeHtml(item.unpaid_invoice.nomor_invoice)}</strong> sebesar <strong>${formatRupiah(item.unpaid_invoice.nominal)}</strong> yang belum dibayar.`
+        : `Mentor sudah menginput <strong>${item.hadir_siklus}x</strong> kehadiran (kuota paket ${item.kuota_pertemuan}x tercapai). Silakan buat invoice pembayaran.`}
+    </div>` : ''}
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      ${hasUnpaid ? `
+        <button class="btn btn-primary" id="btn-lihat-unpaid-inv">
+          <i class="fa-solid fa-file-invoice"></i> Lihat / Kirim PDF Invoice (${escapeHtml(item.unpaid_invoice.nomor_invoice)})
+        </button>
+        <button class="btn btn-success" id="btn-lunasi-unpaid-inv" style="background:#059669;color:#fff;border:none;">
+          <i class="fa-solid fa-check-double"></i> Tandai Lunas
+        </button>` : ''}
+      ${canCreateInvoice ? `
+        <button class="btn btn-primary" id="btn-buat-invoice">
+          <i class="fa-solid fa-file-invoice-dollar"></i> Buat Invoice ${item.bayar_di_awal ? '(Bayar di Awal)' : ''}
+        </button>
+        <button class="btn btn-success" id="btn-bayar-langsung" style="background:#059669;color:#fff;border:none;">
+          <i class="fa-solid fa-money-bill-wave"></i> ${item.bayar_di_awal ? 'Catat Pembayaran di Awal (Lunas)' : 'Catat Lunas Siklus Ini'}
+        </button>` : ''}
+    </div>
+
+    <div>
+      <div style="font-weight:700;font-size:13px;color:#2b1406;margin-bottom:8px;">Riwayat Invoice &amp; Pembayaran</div>
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead><tr><th>No. Invoice</th><th>Paket</th><th>Nominal</th><th>Tipe</th><th>Status</th><th>PDF</th></tr></thead>
+          <tbody>
+            ${item.riwayat_pembayaran.length === 0
+              ? `<tr><td colspan="6" style="text-align:center;padding:16px;color:#81511D;">Belum ada riwayat pembayaran.</td></tr>`
+              : item.riwayat_pembayaran.map((pay, idx) => `<tr>
+                  <td style="font-size:12px;font-weight:600;">${escapeHtml(pay.nomor_invoice || '-')}</td>
+                  <td style="font-size:12px;">${escapeHtml(pay.paket_nama)}</td>
+                  <td style="font-weight:700;">${formatRupiah(pay.nominal)}</td>
+                  <td><span class="badge ${pay.tipe_pembayaran === 'awal' ? 'badge-emerald' : 'badge-gray'}">${pay.tipe_pembayaran === 'awal' ? 'Bayar Awal' : 'Siklus'}</span></td>
+                  <td><span class="badge ${pay.status === 'lunas' ? 'badge-emerald' : 'badge-red'}">${pay.status === 'lunas' ? 'Lunas' : 'Belum Lunas'}</span></td>
+                  <td><button class="btn btn-ghost btn-sm" onclick="previewHistoryInvoice(${idx})"><i class="fa-solid fa-file-pdf" style="color:#dc2626;"></i></button></td>
+                </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`
+
+  showModal(`Pembayaran — ${item.nama_lengkap}`, bodyHTML, null)
+
+  window.previewHistoryInvoice = (idx) => {
+    const pay = item.riwayat_pembayaran[idx]
+    if (pay) showInvoiceModal(item, pay, showToast, onRefresh)
+  }
+
+  document.getElementById('btn-lihat-unpaid-inv')?.addEventListener('click', () => {
+    showInvoiceModal(item, item.unpaid_invoice, showToast, onRefresh)
+  })
+
+  document.getElementById('btn-lunasi-unpaid-inv')?.addEventListener('click', async () => {
+    try {
+      await adminService.catatPembayaranLunas({
+        idPembayaran: item.unpaid_invoice.id,
+        pesertaItem: item,
+        tipePembayaran: item.unpaid_invoice.tipe_pembayaran || (item.bayar_di_awal ? 'awal' : 'siklus'),
+      })
+      showToast('Pembayaran berhasil ditandai lunas!', 'success')
+      closeModal()
+      onRefresh()
+    } catch (e) { showToast('Gagal: ' + e.message, 'error') }
+  })
+
+  document.getElementById('btn-buat-invoice')?.addEventListener('click', async () => {
+    try {
+      const tipe = item.bayar_di_awal ? 'awal' : 'siklus'
+      const inv = await adminService.createInvoicePembayaran(item, tipe)
+      showToast('Invoice berhasil dibuat!', 'success')
+      showInvoiceModal(item, inv, showToast, onRefresh)
+    } catch (e) { showToast('Gagal membuat invoice: ' + e.message, 'error') }
+  })
+
+  document.getElementById('btn-bayar-langsung')?.addEventListener('click', async () => {
+    try {
+      const tipe = item.bayar_di_awal ? 'awal' : 'siklus'
+      await adminService.catatPembayaranLunas({ pesertaItem: item, tipePembayaran: tipe })
+      showToast('Pembayaran berhasil dicatat lunas!', 'success')
+      closeModal()
+      onRefresh()
+    } catch (e) { showToast('Gagal: ' + e.message, 'error') }
+  })
+}
+
+function showInvoiceModal(item, invoice, showToast, onRefresh) {
+  const tgl = fmtDate(invoice.created_at || new Date().toISOString())
+  const isLunas = invoice.status === 'lunas'
+  const waNum = String(item.no_wa_wali || '').replace(/\D/g, '').replace(/^0/, '62')
+
+  const invoiceHTML = `
+  <div id="qia-invoice-preview" style="background:#ffffff;color:#1f2937;border:1px solid #e5e7eb;border-radius:12px;padding:24px;font-family:system-ui,-apple-system,sans-serif;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #d97706;padding-bottom:14px;margin-bottom:16px;">
+      <div>
+        <div style="font-size:18px;font-weight:800;color:#451a03;">QURAN INSIGHT ACADEMY</div>
+        <div style="font-size:12px;color:#78350f;">Invoice Pembayaran Program Privat</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:13px;font-weight:700;color:#111827;">${escapeHtml(invoice.nomor_invoice || '-')}</div>
+        <div style="font-size:11px;color:#6b7280;">Tanggal: ${escapeHtml(tgl)}</div>
+        <span style="display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800;background:${isLunas ? '#d1fae5' : '#fee2e2'};color:${isLunas ? '#065f46' : '#991b1b'};">
+          ${isLunas ? 'LUNAS' : 'BELUM LUNAS'}
+        </span>
+      </div>
+    </div>
+
+    <div style="margin-bottom:16px;font-size:13px;">
+      <div style="color:#6b7280;font-size:11px;text-transform:uppercase;font-weight:700;">Ditagihkan Kepada:</div>
+      <div style="font-weight:700;font-size:15px;color:#111827;">${escapeHtml(item.nama_lengkap)}</div>
+      ${item.nama_wali ? `<div style="color:#4b5563;">Wali: ${escapeHtml(item.nama_wali)}</div>` : ''}
+      ${item.no_wa_wali ? `<div style="color:#4b5563;">No. WA: ${escapeHtml(item.no_wa_wali)}</div>` : ''}
+    </div>
+
+    <table style="width:100%;border-collapse:collapse;margin-bottom:18px;font-size:13px;">
+      <thead>
+        <tr style="background:#fef3c7;color:#78350f;">
+          <th style="text-align:left;padding:10px;border:1px solid #fde68a;">Deskripsi Paket</th>
+          <th style="text-align:center;padding:10px;border:1px solid #fde68a;">Tipe</th>
+          <th style="text-align:right;padding:10px;border:1px solid #fde68a;">Jumlah</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="padding:10px;border:1px solid #e5e7eb;">
+            <div style="font-weight:700;">Paket Privat ${escapeHtml(invoice.paket_nama)}</div>
+            <div style="font-size:11px;color:#6b7280;">Kuota: ${invoice.kuota_pertemuan}x pertemuan/bulan (${invoice.jumlah_peserta} Peserta)</div>
+          </td>
+          <td style="padding:10px;border:1px solid #e5e7eb;text-align:center;">${invoice.tipe_pembayaran === 'awal' ? 'Pembayaran di Awal' : 'Per Siklus'}</td>
+          <td style="padding:10px;border:1px solid #e5e7eb;text-align:right;font-weight:700;">${formatRupiah(invoice.nominal)}</td>
+        </tr>
+        <tr style="background:#f9fafb;">
+          <td colspan="2" style="padding:10px;border:1px solid #e5e7eb;text-align:right;font-weight:800;">Total Tagihan</td>
+          <td style="padding:10px;border:1px solid #e5e7eb;text-align:right;font-weight:800;font-size:15px;color:#b45309;">${formatRupiah(invoice.nominal)}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:14px;font-size:13px;">
+      <div style="font-weight:800;color:#92400e;margin-bottom:4px;"><i class="fa-solid fa-building-columns"></i> Rekening Pembayaran Resmi:</div>
+      <div style="font-weight:700;color:#111827;">${REKENING_QIA.bank}</div>
+      <div>a.n. <strong>${REKENING_QIA.atasNama}</strong></div>
+      <div>No. Rekening: <strong style="font-size:15px;letter-spacing:0.5px;">${REKENING_QIA.noRekening}</strong></div>
+    </div>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+    <button class="btn btn-primary" id="btn-inv-pdf"><i class="fa-solid fa-file-pdf"></i> Download / Cetak PDF</button>
+    ${waNum ? `<a class="btn btn-success" id="btn-inv-wa" target="_blank" rel="noopener" style="background:#16a34a;color:#fff;text-decoration:none;" href="https://wa.me/${waNum}?text=${encodeURIComponent(`Assalamu'alaikum Bapak/Ibu ${item.nama_wali || ''},\n\nBerikut rincian Invoice Pembayaran Program Privat *Quran Insight Academy*:\nNo. Invoice: ${invoice.nomor_invoice}\nPeserta: ${item.nama_lengkap}\nPaket: ${invoice.paket_nama}\nTotal Tagihan: *${formatRupiah(invoice.nominal)}*\n\nPembayaran dapat ditransfer ke:\n*${REKENING_QIA.bank}*\na.n. ${REKENING_QIA.atasNama}\nNo. Rek: *${REKENING_QIA.noRekening}*\n\nJazakumullahu khairan.`)}"><i class="fa-brands fa-whatsapp"></i> Kirim Info ke WhatsApp</a>` : ''}
+    ${!isLunas ? `<button class="btn btn-success" id="btn-inv-lunas" style="background:#059669;color:#fff;border:none;"><i class="fa-solid fa-check"></i> Tandai Lunas</button>` : ''}
+  </div>`
+
+  showModal(`Invoice — ${invoice.nomor_invoice}`, invoiceHTML, null)
+
+  document.getElementById('btn-inv-pdf')?.addEventListener('click', () => {
+    printInvoicePdf(document.getElementById('qia-invoice-preview')?.outerHTML || '', invoice.nomor_invoice)
+  })
+
+  document.getElementById('btn-inv-lunas')?.addEventListener('click', async () => {
+    try {
+      await adminService.catatPembayaranLunas({
+        idPembayaran: invoice.id,
+        pesertaItem: item,
+        tipePembayaran: invoice.tipe_pembayaran || (item.bayar_di_awal ? 'awal' : 'siklus'),
+      })
+      showToast('Invoice berhasil ditandai lunas!', 'success')
+      closeModal()
+      onRefresh()
+    } catch (e) { showToast('Gagal: ' + e.message, 'error') }
+  })
+}
+
+function printInvoicePdf(invoiceOuterHtml, title) {
+  const win = window.open('', '_blank', 'width=820,height=900')
+  if (!win) {
+    alert('Izinkan pop-up browser untuk mencetak atau menyimpan Invoice PDF.')
+    return
+  }
+  win.document.write(`<!DOCTYPE html>
+  <html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <title>${escapeHtml(title || 'Invoice-QIA')}</title>
+    <style>
+      body { font-family: system-ui, -apple-system, sans-serif; padding: 28px; background: #fff; color: #111827; }
+      @media print { body { padding: 0; } }
+    </style>
+  </head>
+  <body>
+    ${invoiceOuterHtml}
+    <script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };<\/script>
+  </body>
+  </html>`)
+  win.document.close()
 }
 
 // ── SPREADSHEET EDITOR ───────────────────────────────────────
