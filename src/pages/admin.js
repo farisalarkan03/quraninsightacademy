@@ -1693,6 +1693,24 @@ function showInvoiceModal(item, invoice, showToast, onRefresh) {
   const tgl = fmtDate(invoice.created_at || new Date().toISOString())
   const isLunas = invoice.status === 'lunas'
   const waNum = String(item.no_wa_wali || '').replace(/\D/g, '').replace(/^0/, '62')
+  const sapaanWali = item.nama_wali ? `Bapak/Ibu ${item.nama_wali}` : 'Bapak/Ibu Wali Santri'
+  const invoiceMessage = [
+    `Assalamu'alaikum ${sapaanWali},`,
+    ``,
+    `Berikut rincian Invoice Pembayaran Program Privat *Quran Insight Academy*:`,
+    `• No. Invoice: ${invoice.nomor_invoice || '-'}`,
+    `• Nama Peserta: ${item.nama_lengkap}`,
+    `• Paket: ${invoice.paket_nama}`,
+    `• Total Tagihan: *${formatRupiah(invoice.nominal)}*`,
+    `• Status: ${isLunas ? 'LUNAS' : 'BELUM LUNAS'}`,
+    ``,
+    `Pembayaran dapat ditransfer ke rekening resmi:`,
+    `*${REKENING_QIA.bank}*`,
+    `a.n. ${REKENING_QIA.atasNama}`,
+    `No. Rekening: *${REKENING_QIA.noRekening}*`,
+    ``,
+    `Mohon konfirmasi bukti transfer setelah melakukan pembayaran. Jazakumullahu khairan.`,
+  ].join('\n')
 
   const invoiceHTML = `
   <div id="qia-invoice-preview" style="background:#ffffff;color:#1f2937;border:1px solid #e5e7eb;border-radius:12px;padding:24px;font-family:system-ui,-apple-system,sans-serif;">
@@ -1750,7 +1768,8 @@ function showInvoiceModal(item, invoice, showToast, onRefresh) {
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
     <button class="btn btn-primary" id="btn-inv-pdf"><i class="fa-solid fa-file-pdf"></i> Download / Cetak PDF</button>
-    ${waNum ? `<a class="btn btn-success" id="btn-inv-wa" target="_blank" rel="noopener" style="background:#16a34a;color:#fff;text-decoration:none;" href="https://wa.me/${waNum}?text=${encodeURIComponent(`Assalamu'alaikum Bapak/Ibu ${item.nama_wali || ''},\n\nBerikut rincian Invoice Pembayaran Program Privat *Quran Insight Academy*:\nNo. Invoice: ${invoice.nomor_invoice}\nPeserta: ${item.nama_lengkap}\nPaket: ${invoice.paket_nama}\nTotal Tagihan: *${formatRupiah(invoice.nominal)}*\n\nPembayaran dapat ditransfer ke:\n*${REKENING_QIA.bank}*\na.n. ${REKENING_QIA.atasNama}\nNo. Rek: *${REKENING_QIA.noRekening}*\n\nJazakumullahu khairan.`)}"><i class="fa-brands fa-whatsapp"></i> Kirim Info ke WhatsApp</a>` : ''}
+    <button class="btn btn-ghost" id="btn-inv-copy" style="border:1.5px solid #d97706;color:#92400e;background:#fffbeb;"><i class="fa-regular fa-copy"></i> Salin Pesan</button>
+    ${waNum ? `<a class="btn btn-success" id="btn-inv-wa" target="_blank" rel="noopener" style="background:#16a34a;color:#fff;text-decoration:none;" href="https://wa.me/${waNum}?text=${encodeURIComponent(invoiceMessage)}"><i class="fa-brands fa-whatsapp"></i> Kirim Info ke WhatsApp</a>` : ''}
     ${!isLunas ? `<button class="btn btn-success" id="btn-inv-lunas" style="background:#059669;color:#fff;border:none;"><i class="fa-solid fa-check"></i> Tandai Lunas</button>` : ''}
   </div>`
 
@@ -1758,6 +1777,26 @@ function showInvoiceModal(item, invoice, showToast, onRefresh) {
 
   document.getElementById('btn-inv-pdf')?.addEventListener('click', () => {
     printInvoicePdf(document.getElementById('qia-invoice-preview')?.outerHTML || '', invoice.nomor_invoice)
+  })
+
+  document.getElementById('btn-inv-copy')?.addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(invoiceMessage)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = invoiceMessage
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+      showToast('Pesan invoice berhasil disalin!', 'success')
+    } catch (e) {
+      showToast('Gagal menyalin pesan.', 'error')
+    }
   })
 
   document.getElementById('btn-inv-lunas')?.addEventListener('click', async () => {
